@@ -1,0 +1,3 @@
+emoji_banderas.ttf es un recorte (solo 14 banderas) de Noto Color Emoji, de Google,
+publicado bajo la licencia SIL Open Font License 1.1 (https://openfontlicense.org).
+Se usa solo en la versión web del juego para mostrar las banderas de los países.
