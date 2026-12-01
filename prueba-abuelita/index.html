@@ -1,0 +1,1877 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0d1f3c">
+<title>¡Que no te cache la abuelita! (prueba)</title>
+<style>
+html,body{margin:0;height:100%;background:#0d1f3c;overflow:hidden;overscroll-behavior:none}
+body{display:flex;align-items:center;justify-content:center;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+canvas{display:block;touch-action:none}
+#sonido{position:fixed;right:10px;bottom:10px;z-index:2;font-size:22px;width:46px;height:46px;border-radius:50%;border:2px solid #24406f;background:rgba(13,31,60,.85);color:#fff;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="lienzo" aria-label="Juego: Que no te cache la abuelita"></canvas>
+<button id="sonido" aria-label="Sonido encendido o apagado">🔊</button>
+<script>
+// Personajes y escenarios de las series animadas de Pixeltlán, en SVG plano.
+// Se carga en el navegador (anim-escenas.js lo mete en la página). Todo es diseño propio:
+// ningún aparato tiene logotipos, letras, símbolos de botones ni la forma de una consola real.
+// Fichas: OUTPUTS/2026-11-20-guiones-videos-animados-pixeltlan.md
+const C = {
+  marino: '#0d1f3c', marino2: '#1a3460', azul: '#2f6bff', cielo: '#8fb7ff', coral: '#ff8a6b',
+  franja: '#ff7a59', texto: '#eef3ff', blanco: '#f5f5f5', negro: '#141414', verde: '#3ddc84',
+  amarillo: '#ffe600', gris: '#dbe5ff', piel: '#c98b62', piel2: '#a8714d', rojo: '#ff4d5e', oro: '#f2c14e',
+};
+const LW = 10;
+const L = (w = LW, col = C.marino) => `stroke="${col}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"`;
+const g = (x, y, s, inner, extra = '') => `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${s})" ${extra}>${inner}</g>`;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const E = {
+  out: u => 1 - Math.pow(1 - clamp(u), 3),
+  inout: u => (u = clamp(u), u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2),
+  back: u => { u = clamp(u); const c = 1.7; return 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2); },
+  rebote: u => { u = clamp(u); const n = 7.5625, d = 2.75;
+    if (u < 1 / d) return n * u * u; if (u < 2 / d) return n * (u -= 1.5 / d) * u + .75;
+    if (u < 2.5 / d) return n * (u -= 2.25 / d) * u + .9375; return n * (u -= 2.625 / d) * u + .984375; },
+};
+const lerp = (a, b, u) => a + (b - a) * u;
+
+// Ventilador con aspas que giran (ang en grados)
+function ventilador(x, y, r, ang, color = C.gris) {
+  let a = '';
+  for (let i = 0; i < 4; i++) a += `<path d="M0 0 Q ${r * .5} ${-r * .25} ${r * .85} 0 Q ${r * .5} ${r * .2} 0 0Z" fill="${C.cielo}" transform="rotate(${ang + i * 90})" ${L(5)}/>`;
+  return g(x, y, 1, `<circle r="${r}" fill="${color}" ${L(8)}/>${a}<circle r="${r * .18}" fill="${C.marino}"/>`);
+}
+
+// Gota de sudor
+const gota = (x, y, s = 1, op = 1) => g(x, y, s, `<path d="M0 -26 C 14 -6 20 6 20 14 A 20 20 0 0 1 -20 14 C -20 6 -14 -6 0 -26Z" fill="${C.cielo}" ${L(5)} opacity="${op}"/>`);
+
+// ---------- NUBE: la consola de la sala (caja blanca cuadrada y chaparra, tipo malvavisco) ----------
+// o: {ojos:'normal'|'cansada'|'roja'|'alivio'|'shock'|'sarcastica', habla:0..1, sudor:0..1, vapor:0..1,
+//     fan: grados, calor:0..1, brazo:{ang, tortilla:bool}|null, t: segundos (para gotas)}
+P_nube = function (x, y, s, o = {}) {
+  const t = o.t || 0, hab = o.habla || 0;
+  let out = '';
+  // ventilador en la espalda (asoma arriba a la derecha)
+  out += ventilador(150, -140, 62, o.fan || 0);
+  // patitas
+  out += `<rect x="-130" y="135" width="70" height="40" rx="18" fill="${C.gris}" ${L()}/><rect x="60" y="135" width="70" height="40" rx="18" fill="${C.gris}" ${L()}/>`;
+  // cuerpo
+  const rojo = o.calor ? `rgba(255,120,100,${0.35 * o.calor})` : 'none';
+  out += `<rect x="-185" y="-155" width="370" height="310" rx="96" fill="${C.blanco}" ${L()}/>`;
+  out += `<rect x="-185" y="-155" width="370" height="310" rx="96" fill="${rojo}"/>`;
+  out += `<path d="M -150 95 Q 0 140 150 95" fill="none" stroke="#d9e2f2" stroke-width="14" stroke-linecap="round"/>`;
+  // ojos de pantalla
+  const ojo = (cx0) => {
+    const cx = cx0 + (o.mira || 0) * 22;
+    const tipo = o.ojos || 'normal';
+    if (tipo === 'alivio') return `<path d="M ${cx - 38} -30 Q ${cx} -70 ${cx + 38} -30" fill="none" stroke="${C.azul}" stroke-width="16" stroke-linecap="round"/>`;
+    let w = 82, h = 92, fill = C.cielo;
+    if (tipo === 'cansada') h = 44;
+    if (tipo === 'roja') { h = 52; fill = '#ff7b7b'; }
+    if (tipo === 'shock') { w = 96; h = 124; }
+    if (tipo === 'reflector') { w = 98; h = 112; fill = '#ffffff'; }
+    if (tipo === 'detective') { h = 26; }
+    if (tipo === 'sarcastica' && cx > 0) h = 40;
+    const yy = -40 - h / 2 + (tipo === 'cansada' || tipo === 'roja' ? 18 : 0);
+    let s = `<rect x="${cx - w / 2}" y="${yy}" width="${w}" height="${h}" rx="26" fill="${fill}" ${L(7)}/>`;
+    s += `<rect x="${cx - w / 2 + 14}" y="${yy + 12}" width="18" height="${Math.min(26, h / 3)}" rx="8" fill="#fff" opacity=".85"/>`;
+    if (tipo === 'shock') s += `<circle cx="${cx}" cy="${yy + h / 2 + 8}" r="14" fill="${C.marino}"/>`;
+    if (tipo === 'cansada' || tipo === 'roja') s += `<path d="M ${cx - 46} ${yy - 4} L ${cx + 46} ${yy - 4}" ${L(9)}/>`;
+    return s;
+  };
+  out += ojo(-75) + ojo(75);
+  // cap. 2: rayos de reflector (brillo al máximo), gafete "CHELITA" en la frente y ficha dorada en la cabeza
+  if (o.rayos) for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2 + t * .4, r1 = 210, r2 = 210 + 260 * o.rayos;
+    out += `<path d="M ${Math.cos(a) * r1} ${Math.sin(a) * r1 - 30} L ${Math.cos(a - .07) * r2} ${Math.sin(a - .07) * r2 - 30} L ${Math.cos(a + .07) * r2} ${Math.sin(a + .07) * r2 - 30}Z" fill="#fff7c2" opacity=".55"/>`; }
+  if (o.gafete) out += P_gafete(-8, -118, .62, -7);
+  if (o.ficha) out += P_ficha(-60, -178, .9, t);
+  // boca: tira de luz azul
+  if (o.ojos === 'shock' && !hab) out += `<ellipse cx="0" cy="68" rx="30" ry="34" fill="${C.azul}" ${L(7)}/>`;
+  else out += `<rect x="${-80 + hab * 18}" y="${60 - hab * 24}" width="${160 - hab * 36}" height="${16 + hab * 48}" rx="${8 + hab * 20}" fill="${C.azul}" ${L(6)}/>`;
+  // sudor
+  if (o.sudor) {
+    const ps = [[-200, -60], [205, -20], [-170, 60], [190, 90]];
+    ps.forEach(([gx, gy], i) => {
+      const k = ((t * 0.9 + i * 0.27) % 1);
+      out += gota(gx + (gx > 0 ? 10 : -10) * k, gy + k * 90, 0.9 + 0.3 * o.sudor, (1 - k) * o.sudor);
+    });
+  }
+  // rayitas de calor y vapor
+  if (o.vapor) {
+    for (let i = 0; i < 3; i++) {
+      const k = (t * 0.7 + i / 3) % 1;
+      const xx = -90 + i * 90, yy = -180 - k * 160;
+      out += `<path d="M ${xx} ${yy} q 22 -30 0 -60 q -22 -30 0 -60" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" opacity="${(1 - k) * 0.8 * o.vapor}"/>`;
+    }
+  }
+  // brazo (para abanicarse con la tortilla)
+  if (o.brazo) {
+    const a = o.brazo.ang || 0;
+    let mano = `<circle cx="0" cy="-120" r="26" fill="${C.blanco}" ${L(7)}/>`;
+    if (o.brazo.gafete) mano = P_gafete(0, -175, .7, -10) + mano;
+    if (o.brazo.tortilla) mano = `<ellipse cx="0" cy="-185" rx="85" ry="80" fill="#f3d9a0" ${L(7)}/><circle cx="-25" cy="-200" r="9" fill="#d8b06a"/><circle cx="28" cy="-170" r="7" fill="#d8b06a"/><circle cx="10" cy="-215" r="6" fill="#d8b06a"/>` + mano;
+    out += g(-170, 10, 1, `<g transform="rotate(${a})"><path d="M0 0 L0 -110" ${L(16)}/><path d="M0 0 L0 -110" stroke="${C.blanco}" stroke-width="6" stroke-linecap="round"/>${mano}</g>`);
+  }
+  const tx = o.temblor ? Math.sin(t * 70) * 6 * o.temblor : 0;
+  return g(x + tx * s, y, s, out);
+};
+
+// ---------- TORRE: la PC gamer (torre negra con panel transparente y RGB) ----------
+P_torre = function (x, y, s, o = {}) {
+  const hab = o.habla || 0, rgb = o.rgb || C.azul;
+  let out = '';
+  out += `<rect x="-120" y="-270" width="240" height="540" rx="26" fill="${C.negro}" ${L()}/>`;
+  out += `<rect x="-90" y="-120" width="180" height="340" rx="16" fill="#1f2b47" stroke="${rgb}" stroke-width="8"/>`;
+  [[0, -50], [0, 60], [0, 160]].forEach(([cx, cy], i) => {
+    const off = i < (o.apagadas || 0), col = off ? '#2a3348' : rgb;
+    out += `<circle cx="${cx}" cy="${cy}" r="42" fill="none" stroke="${col}" stroke-width="9" opacity="${off ? 1 : 0.6 + 0.4 * Math.sin((o.t || 0) * 6 + i)}"/><circle cx="${cx}" cy="${cy}" r="10" fill="${col}"/>`;
+  });
+  // ojos verdes entrecerrados
+  const enojo = o.ojos === 'enojada';
+  [-48, 48].forEach(cx => {
+    out += `<rect x="${cx - 32}" y="-212" width="64" height="${enojo ? 16 : 22}" rx="8" fill="${C.verde}"/>`;
+    if (enojo) out += `<path d="M ${cx - 36} ${cx < 0 ? -240 : -226} L ${cx + 36} ${cx < 0 ? -226 : -240}" ${L(8, C.verde)}/>`;
+  });
+  out += `<rect x="${-34 + hab * 8}" y="${-172 - hab * 10}" width="${68 - hab * 16}" height="${10 + hab * 26}" rx="8" fill="${C.verde}" opacity=".9"/>`;
+  // audífonos de diadema
+  out += `<path d="M -138 -200 Q -138 -330 0 -330 Q 138 -330 138 -200" fill="none" ${L(16)}/><path d="M -138 -200 Q -138 -330 0 -330 Q 138 -330 138 -200" fill="none" stroke="#3a3f52" stroke-width="8"/>`;
+  out += `<rect x="-160" y="-235" width="44" height="80" rx="18" fill="${rgb}" ${L(7)}/><rect x="116" y="-235" width="44" height="80" rx="18" fill="${rgb}" ${L(7)}/>`;
+  if (o.lentes) out += P_lentesOscuros(0, -201, 1, 86, 52, 98);
+  // brazos cruzados
+  if (o.cruzado) out += `<path d="M -120 -20 Q 0 40 120 -20" fill="none" ${L(30)}/><path d="M -120 -20 Q 0 40 120 -20" fill="none" stroke="#2a2a2a" stroke-width="16" stroke-linecap="round"/>`;
+  return g(x, y, s, out);
+};
+
+// ---------- CHISPA: la portátil (tableta delgada con un solo agarre coral) ----------
+P_chispa = function (x, y, s, o = {}) {
+  const hab = o.habla || 0, t = o.t || 0;
+  let out = '';
+  out += `<circle cx="185" cy="10" r="78" fill="${C.coral}" ${L()}/>`;
+  out += `<rect x="-215" y="-115" width="400" height="230" rx="44" fill="${C.gris}" ${L()}/>`;
+  out += `<rect x="-185" y="-88" width="320" height="176" rx="26" fill="${C.marino}"/>`;
+  const parpadeo = (t % 2.6) > 2.45 ? 0.15 : 1;
+  if (o.boleta) out += P_boleta(o.boleta.voto || 0, t, o.boleta.ojos !== false);
+  else if (o.ojos === 'reloj') {   // cap. 5: los ojos son un reloj digital rojo (o.hora, p. ej. "6:00")
+    out += `<rect x="-170" y="-72" width="290" height="120" rx="18" fill="#2a0a12"/>`;
+    out += `<text x="-25" y="22" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="104" fill="${C.rojo}" letter-spacing="4">${o.hora || '6:00'}</text>`;
+  }
+  else [-95, 15].forEach(cx => {
+    if (o.ojos === 'dormida') {     // cap. 5: ojos cerrados (dormida)
+      out += `<path d="M ${cx - 36} -6 Q ${cx} 16 ${cx + 36} -6" fill="none" stroke="${C.amarillo}" stroke-width="10" stroke-linecap="round"/>`; return;
+    }
+    if (o.ojos === 'estrellas') {   // cap. 3 y 4: estrellitas de emoción
+      const r1 = 46 + 4 * Math.sin(t * 12), pts = [];
+      for (let i = 0; i < 10; i++) { const r = i % 2 ? r1 * .45 : r1, a = -Math.PI / 2 + i * Math.PI / 5; pts.push((cx + Math.cos(a) * r).toFixed(1) + ' ' + (-8 + Math.sin(a) * r).toFixed(1)); }
+      out += `<path d="M ${pts.join(' L ')}Z" fill="${C.amarillo}" stroke="#fff" stroke-width="4"/>`; return;
+    }
+    if (o.ojos === 'olas') {        // cap. 4: olas del mar en los ojos (Veracruz)
+      out += `<ellipse cx="${cx}" cy="-8" rx="44" ry="46" fill="${C.cielo}"/>`;
+      for (let k = 0; k < 3; k++) { const yy = -26 + k * 20, ph = (t * 40 + k * 12) % 24;
+        out += `<path d="M ${cx - 40 - ph} ${yy} q 12 -10 24 0 t 24 0 t 24 0 t 24 0" fill="none" stroke="${C.azul}" stroke-width="6" stroke-linecap="round" clip-path="url(#olaC${cx < 0 ? 'a' : 'b'})"/>`; }
+      out += `<clipPath id="olaC${cx < 0 ? 'a' : 'b'}"><ellipse cx="${cx}" cy="-8" rx="42" ry="44"/></clipPath>`;
+      return;
+    }
+    if (o.ojos === 'olfatea') {     // ojos chiquitos, olfateando
+      out += `<ellipse cx="${cx}" cy="-8" rx="30" ry="12" fill="${C.amarillo}"/>`; return;
+    }
+    out += `<ellipse cx="${cx}" cy="-8" rx="44" ry="${46 * parpadeo}" fill="${C.amarillo}"/>`;
+    if (parpadeo > .5) out += `<circle cx="${cx + 4}" cy="-2" r="24" fill="${C.marino}"/><circle cx="${cx + 14}" cy="-16" r="10" fill="#fff"/><circle cx="${cx - 6}" cy="10" r="5" fill="#fff"/>`;
+  });
+  if (o.ojos === 'cachorro') out += `<path d="M -138 -66 L -62 -84" ${L(8, C.amarillo)}/><path d="M 58 -66 L -18 -84" ${L(8, C.amarillo)}/>`;
+  if (!o.boleta) out += `<path d="M ${-62} ${58 - hab * 4} Q -40 ${58 + 8 + hab * 26} ${-18} ${58 - hab * 4}" fill="${hab > .1 ? C.coral : 'none'}" stroke="${C.amarillo}" stroke-width="7" stroke-linecap="round"/>`;
+  else if (hab > .1) out += `<ellipse cx="104" cy="-44" rx="9" ry="${3 + hab * 8}" fill="${C.coral}"/>`;
+  if (o.ficha) out += P_ficha(-150, -130, .7, t, -14);
+  if (o.lentes) out += P_lentesOscuros(-40, -8, 1, 104, 86, 112);
+  // estrellita
+  out += `<path d="M -190 -122 l 10 22 24 3 -18 16 5 24 -21 -12 -21 12 5 -24 -18 -16 24 -3Z" fill="${C.amarillo}" ${L(5)}/>`;
+  return g(x, y, s, out);
+};
+
+// ---------- Fondo: sala de noche ----------
+P_sala = function (o = {}) {
+  const glow = o.glow || C.azul, int = o.int ?? 1;
+  let s = `<rect width="1080" height="1920" fill="${C.marino}"/>`;
+  s += `<rect width="1080" height="1300" fill="${C.marino2}"/>`;
+  // ventana con luna
+  s += `<rect x="90" y="300" width="300" height="360" rx="18" fill="#0a1830" ${L(12)}/><circle cx="300" cy="400" r="46" fill="${C.gris}"/><circle cx="318" cy="388" r="40" fill="#0a1830"/>`;
+  s += `<path d="M240 300 V660 M90 480 H390" ${L(10)}/>`;
+  [[140, 360], [190, 560], [350, 600], [150, 450]].forEach(([a, b]) => s += `<circle cx="${a}" cy="${b}" r="5" fill="${C.amarillo}"/>`);
+  // cuadro y repisa
+  s += `<rect x="620" y="330" width="220" height="160" rx="10" fill="${C.coral}" ${L(10)}/><path d="M650 460 L720 380 L770 430 L800 400 L820 460Z" fill="${C.franja}" ${L(6)}/>`;
+  // piso
+  s += `<rect y="1300" width="1080" height="620" fill="#132a4e"/><path d="M0 1300 H1080" ${L(12)}/>`;
+  // resplandor de la tele
+  s += `<radialGradient id="gl"><stop offset="0" stop-color="${glow}" stop-opacity="${0.55 * int}"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient>`;
+  s += `<ellipse cx="${o.teleX ?? 760}" cy="1020" rx="520" ry="420" fill="url(#gl)"/>`;
+  return s;
+};
+
+// Tele vista de espaldas (nunca se ve la pantalla)
+P_tele = function (x, y, s, glow = C.azul) {
+  return g(x, y, s, `<rect x="-230" y="-150" width="460" height="300" rx="18" fill="#0b1426" ${L()}/>
+    <rect x="-80" y="-60" width="160" height="110" rx="10" fill="#14203a"/>
+    <path d="M-230 -150 H230" stroke="${glow}" stroke-width="10" opacity=".9"/>
+    <rect x="-40" y="150" width="80" height="70" fill="#0b1426" ${L(8)}/><rect x="-140" y="215" width="280" height="26" rx="10" fill="#0b1426" ${L(8)}/>`);
+};
+
+// Mueble de la tele
+P_mueble = (x, y, w = 760) => `<rect x="${x}" y="${y}" width="${w}" height="170" rx="16" fill="#5b3a2a" ${L()}/><path d="M${x + w / 2} ${y + 20} V${y + 150}" ${L(8)}/><circle cx="${x + w / 2 - 40}" cy="${y + 85}" r="10" fill="${C.oro}"/><circle cx="${x + w / 2 + 40}" cy="${y + 85}" r="10" fill="${C.oro}"/>`;
+
+// Sillón floreado
+P_sillon = function (x, y, s) {
+  let f = '';
+  [[-260, -40], [-120, 10], [40, -50], [190, 0], [-200, 80], [120, 90]].forEach(([a, b]) => f += `<g transform="translate(${a} ${b})">${[0, 72, 144, 216, 288].map(r => `<ellipse rx="12" ry="22" cy="-18" fill="#ffd1c2" transform="rotate(${r})"/>`).join('')}<circle r="9" fill="${C.amarillo}"/></g>`);
+  return g(x, y, s, `<rect x="-380" y="-160" width="760" height="300" rx="70" fill="${C.coral}" ${L()}/>${f}<rect x="-420" y="40" width="840" height="170" rx="60" fill="${C.franja}" ${L()}/>`);
+};
+
+// El dueño, de espaldas (sudadera marino con capucha; la nuca la ilumina la tele)
+P_dueno = function (x, y, s, o = {}) {
+  const lad = o.dormido ? -22 : 0, glow = o.glow || C.cielo;
+  return g(x, y, s, `<path d="M -170 260 Q -180 40 0 20 Q 180 40 170 260Z" fill="${C.marino2}" ${L()}/>
+    <g transform="rotate(${lad} 0 20)"><circle cx="0" cy="-80" r="105" fill="#2b1d16" ${L()}/>
+    <path d="M -95 -40 Q 0 -10 95 -40" fill="none" stroke="${glow}" stroke-width="12" opacity=".7" stroke-linecap="round"/></g>
+    <path d="M -150 60 Q 0 -10 150 60 Q 120 130 0 120 Q -120 130 -150 60Z" fill="#24406f" ${L(8)}/>
+    ${o.control ? `<g transform="translate(150 170) rotate(${o.dormido ? 35 : 0})">${P_control(0, 0, 0.7)}</g>` : ''}`);
+};
+
+// Control genérico sin símbolos ni forma de una marca
+P_control = (x, y, s) => g(x, y, s, `<path d="M -150 -40 Q -150 -80 -100 -80 H 100 Q 150 -80 150 -40 L 170 60 Q 180 110 130 100 L 70 40 H -70 L -130 100 Q -180 110 -170 60Z" fill="#20242e" ${L(8)}/>
+  <circle cx="-70" cy="-20" r="26" fill="#3a4152" ${L(6)}/><circle cx="70" cy="-20" r="26" fill="#3a4152" ${L(6)}/>`);
+
+// Reloj de pared (h en horas, 0-12)
+P_reloj = function (x, y, s, h) {
+  const ah = (h % 12) / 12 * 360, am = (h * 60 % 60) / 60 * 360;
+  let marcas = '';
+  for (let i = 0; i < 12; i++) marcas += `<path d="M0 -150 V -128" ${L(8)} transform="rotate(${i * 30})"/>`;
+  return g(x, y, s, `<circle r="175" fill="${C.texto}" ${L(14)}/>${marcas}
+    <path d="M0 0 V -90" ${L(16)} transform="rotate(${ah})"/><path d="M0 0 V -130" stroke="${C.coral}" stroke-width="10" stroke-linecap="round" transform="rotate(${am})"/><circle r="14" fill="${C.marino}"/>`);
+};
+
+// Objetos de desvelada (sin marcas)
+P_lata = (x, y, s, col = C.azul, rot = 0) => g(x, y, s, `<g transform="rotate(${rot})"><rect x="-45" y="-80" width="90" height="160" rx="16" fill="${col}" ${L(8)}/><ellipse cy="-80" rx="45" ry="14" fill="${C.gris}" ${L(6)}/><rect x="-45" y="-20" width="90" height="34" fill="#ffffff" opacity=".35"/></g>`);
+P_pizza = (x, y, s, rot = 0) => g(x, y, s, `<g transform="rotate(${rot})"><rect x="-150" y="-30" width="300" height="60" rx="8" fill="#d9a25e" ${L(8)}/><path d="M -150 -30 L -110 -120 H 150 L 150 -30" fill="#e8b878" ${L(8)}/><path d="M-60 -80 L 40 -80" ${L(6)}/></g>`);
+P_papas = (x, y, s, rot = 0) => g(x, y, s, `<g transform="rotate(${rot})"><path d="M -70 -110 L 70 -110 L 85 -90 L 75 100 L 85 120 L -85 120 L -75 100 L -85 -90Z" fill="${C.amarillo}" ${L(8)}/><circle cy="10" r="38" fill="${C.franja}" ${L(6)}/></g>`);
+
+// Cajón del buró
+P_buro = function (x, y, s, abre = 0, parte = 'todo') {
+  const cuerpo = `<rect x="-260" y="-260" width="520" height="560" rx="20" fill="#6d4732" ${L()}/><rect x="-240" y="-60" width="480" height="190" rx="10" fill="#1a0f0a"/>`;
+  const frente = `<g transform="translate(0 ${abre * 120})"><rect x="-240" y="-60" width="480" height="190" rx="14" fill="#8a5a3f" ${L()}/><rect x="-50" y="20" width="100" height="26" rx="12" fill="${C.oro}" ${L(6)}/></g>`;
+  return g(x, y, s, parte === 'cuerpo' ? cuerpo : parte === 'frente' ? frente : cuerpo + frente);
+};
+
+// Mano y brazo que entran a cuadro. tipo: 'mama' (manga floreada) | 'tia' (uñas rojas, pulsera y cadenita)
+P_mano = function (x, y, s, ang, tipo, o = {}) {
+  const manga = tipo === 'mama' ? C.coral : tipo === 'lupe' ? C.cielo : tipo === 'vendedora' ? C.azul : '#7a4fd1';
+  let flores = '';
+  if (tipo === 'mama') [[-30, 160], [30, 260], [-20, 360]].forEach(([a, b]) => flores += `<circle cx="${a}" cy="${b}" r="14" fill="#ffd1c2"/><circle cx="${a}" cy="${b}" r="5" fill="${C.amarillo}"/>`);
+  let unas = '';
+  if (tipo === 'tia') [[-38, -86], [-12, -100], [14, -100], [40, -86]].forEach(([a, b]) => unas += `<ellipse cx="${a}" cy="${b}" rx="10" ry="15" fill="${C.rojo}" ${L(4)}/>`);
+  const extra = tipo === 'tia' ? `<rect x="-62" y="10" width="124" height="20" rx="10" fill="${C.oro}" ${L(5)}/><path d="M 50 20 Q 90 90 60 150" fill="none" stroke="${C.oro}" stroke-width="5" stroke-dasharray="4 8"/>` : '';
+  // abuelita Lupe (cap. 2): suéter tejido cielo con puntitos, arrugas en los nudillos y anillo de bodas dorado
+  if (tipo === 'lupe') {
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) flores += `<circle cx="${-40 + j * 40 + (i % 2) * 20}" cy="${90 + i * 70}" r="7" fill="#6f95d6"/>`;
+    flores += `<path d="M -70 70 H 70" stroke="#6f95d6" stroke-width="14"/>`;
+  }
+  // vendedora (El Primo Yona cap. 4): manga de chaleco azul con un gafete blanco sin texto, uñas cortas
+  if (tipo === 'vendedora') flores += `<rect x="-38" y="130" width="76" height="52" rx="8" fill="#fff" ${L(5)}/><path d="M -22 150 H 22 M -22 166 H 10" stroke="#c9d2e3" stroke-width="6" stroke-linecap="round"/>`;
+  const lupeX = tipo === 'lupe' ? `<path d="M -36 -58 q 8 -6 16 0 M -6 -64 q 8 -6 16 0 M 22 -58 q 8 -6 16 0" fill="none" stroke="#8f5a3c" stroke-width="5" stroke-linecap="round"/><rect x="16" y="-82" width="30" height="13" rx="6" fill="${C.oro}" ${L(4)}/>` : '';
+  const sostiene = (o.ficha ? `<g transform="translate(0 -128) rotate(${-ang})">${P_ficha(0, 0, .8, o.t || 0)}</g>` : '') +
+    (o.control ? `<g transform="translate(0 -140) rotate(${-ang})">${P_control(0, 0, .6)}</g>` : '') +
+    (o.gafete ? `<g transform="translate(0 -135) rotate(${-ang})">${P_gafete(0, 0, .8, -6)}</g>` : '');
+  const cosa = o.tortilla ? `<ellipse cx="0" cy="-150" rx="130" ry="70" fill="#f3d9a0" ${L(8)}/><circle cx="-40" cy="-160" r="12" fill="#d8b06a"/><circle cx="50" cy="-140" r="9" fill="#d8b06a"/>` : '';
+  return g(x, y, s, `<g transform="rotate(${ang})"><rect x="-70" y="40" width="140" height="520" rx="50" fill="${manga}" ${L()}/>${flores}
+    <path d="M -60 40 Q -70 -60 -40 -100 L 40 -100 Q 70 -60 60 40Z" fill="${C.piel}" ${L()}/>${unas}${extra}${lupeX}${cosa}${sostiene}</g>`);
+};
+
+// Tarjeta de texto (para el tip)
+P_tarjeta = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="40" fill="${C.marino2}" stroke="${C.azul}" stroke-width="8"/>`;
+
+// Marco de videollamada
+P_llamada = (x, y, w, h, inner) => `<g><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="30" fill="#0a1830" ${L(10)}/>
+  <rect x="${x}" y="${y}" width="${w}" height="70" rx="30" fill="${C.azul}"/><rect x="${x}" y="${y + 40}" width="${w}" height="30" fill="${C.azul}"/>
+  <circle cx="${x + 44}" cy="${y + 36}" r="12" fill="${C.verde}"/>
+  <clipPath id="clip${x}"><rect x="${x + 8}" y="${y + 74}" width="${w - 16}" height="${h - 82}" rx="22"/></clipPath>
+  <g clip-path="url(#clip${x})">${inner}</g>
+  <circle cx="${x + w / 2}" cy="${y + h - 60}" r="34" fill="${C.rojo}" ${L(6)}/></g>`;
+
+// Zzz
+P_zzz = (x, y, t) => [0, 1, 2].map(i => { const k = (t * 0.6 + i / 3) % 1; return `<text x="${x + k * 80}" y="${y - k * 180}" font-family="Space Grotesk" font-weight="700" font-size="${50 + i * 14}" fill="${C.texto}" opacity="${1 - k}">z</text>`; }).join('');
+
+
+// ===================== Capítulo 2: "Hora 13: la tía me desconfiguró" (20 nov 2026) =====================
+// Objetos nuevos, todos inventados y sin marcas: lentes oscuros, gafete "CHELITA", barra de memoria, cuadritos de
+// "sopa de letras" (sin nombre ni ícono de ninguna app), discos de Torre, bote de basura, ficha dorada, indicador de volumen.
+
+// Lentes oscuros: dos rectángulos redondeados negros con puente y brillo en diagonal
+P_lentesOscuros = (x, y, s, w = 70, h = 48, sep = 96) => g(x, y, s,
+  `<path d="M ${-sep / 2 + w / 2 - 6} -4 Q 0 -18 ${sep / 2 - w / 2 + 6} -4" fill="none" stroke="#141414" stroke-width="10"/>` +
+  [-1, 1].map(l => `<rect x="${l * sep / 2 - w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="${Math.min(18, h / 3)}" fill="#141414" stroke="#0d1f3c" stroke-width="6"/>` +
+    `<path d="M ${l * sep / 2 - w / 2 + w * .2} ${h / 2 - h * .25} L ${l * sep / 2 - w / 2 + w * .45} ${-h / 2 + h * .22}" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".8"/>`).join(''));
+
+// Florecita de 5 pétalos coral con centro amarillo
+const florC = (x, y, r = 12) => `<g transform="translate(${x} ${y})">${[0, 72, 144, 216, 288].map(a => `<ellipse rx="${r * .55}" ry="${r}" cy="${-r * .8}" fill="${C.coral}" transform="rotate(${a})"/>`).join('')}<circle r="${r * .55}" fill="${C.amarillo}"/></g>`;
+
+// Gafete "CHELITA": blanco con borde coral, letras marino y una flor
+P_gafete = (x, y, s, rot = 0) => g(x, y, s, `<g transform="rotate(${rot})"><rect x="-150" y="-52" width="300" height="104" rx="16" fill="${C.blanco}" stroke="${C.coral}" stroke-width="8"/>` +
+  `<rect x="-150" y="-52" width="300" height="104" rx="16" fill="none" stroke="${C.marino}" stroke-width="3"/>` +
+  `<text x="22" y="17" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="50" fill="${C.marino}">CHELITA</text>${florC(-118, 0, 16)}</g>`);
+
+// Barra de memoria tipo termómetro (nivel 0..1, color del relleno)
+P_barraMem = (x, y, s, nivel, col) => g(x, y, s, `<rect x="-48" y="-230" width="96" height="460" rx="48" fill="#0a1830" ${L(9)}/>` +
+  `<clipPath id="bm${Math.round(x)}"><rect x="-38" y="-220" width="76" height="440" rx="38"/></clipPath>` +
+  `<rect x="-38" y="${220 - 440 * clamp(nivel)}" width="76" height="${440 * clamp(nivel)}" fill="${col}" clip-path="url(#bm${Math.round(x)})"/>` +
+  [-150, -60, 30, 120].map(yy => `<path d="M 30 ${yy} H 48" ${L(6)}/>`).join(''));
+
+// Cuadrito de "sopa de letras" inventada: cuadrícula de 3 × 3 con letras sueltas
+P_sopa = (x, y, s, rot = 0, k = 0) => {
+  const letras = ['A', 'M', 'X', 'C', 'B', 'A', 'X', 'C', 'M'];
+  let t = '';
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if ((i + j + k) % 2 === 0)
+    t += `<text x="${-40 + j * 40}" y="${-26 + i * 40}" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="30" fill="${C.marino}">${letras[(i * 3 + j + k) % 9]}</text>`;
+  return g(x, y, s, `<g transform="rotate(${rot})"><rect x="-64" y="-64" width="128" height="128" rx="20" fill="${C.gris}" ${L(7)}/>` +
+    `<path d="M -22 -56 V 56 M 22 -56 V 56 M -56 -22 H 56 M -56 22 H 56" stroke="#a9b8dc" stroke-width="4"/>${t}</g>`);
+};
+
+// Disco de Torre: rectángulo plano negro con franja RGB
+P_disco = (x, y, s, t = 0) => g(x, y, s, `<rect x="-120" y="-26" width="240" height="52" rx="10" fill="${C.negro}" ${L(7)}/>` +
+  ['#ff4d5e', '#ffe600', '#3ddc84', '#2f6bff', '#c9a6ff'].map((c, i) => `<rect x="${-100 + i * 40}" y="-6" width="40" height="12" fill="${c}" opacity="${.6 + .4 * Math.sin(t * 8 + i)}"/>`).join(''));
+
+// Bote de basura gris con tapa (tapa: grados que se abre)
+P_bote = (x, y, s, tapa = 0) => g(x, y, s, `<path d="M -110 -120 L -90 150 Q 0 170 90 150 L 110 -120Z" fill="#8b93a6" ${L(9)}/>` +
+  `<path d="M -50 -80 L -40 120 M 0 -80 V 125 M 50 -80 L 40 120" stroke="#6b7387" stroke-width="10" stroke-linecap="round"/>` +
+  `<g transform="rotate(${-tapa} -125 -125)"><rect x="-130" y="-150" width="260" height="34" rx="14" fill="#a3abbd" ${L(8)}/><rect x="-30" y="-172" width="60" height="26" rx="10" fill="#a3abbd" ${L(7)}/></g>`);
+
+// Ficha dorada (la de las maquinitas de la abuelita): oro con estrella en relieve y destello
+P_ficha = (x, y, s, t = 0, rot = 0) => {
+  const est = [];
+  for (let i = 0; i < 10; i++) { const r = i % 2 ? 15 : 34, a = -Math.PI / 2 + i * Math.PI / 5; est.push((Math.cos(a) * r).toFixed(1) + ' ' + (Math.sin(a) * r).toFixed(1)); }
+  const br = .5 + .5 * Math.sin(t * 5);
+  return g(x, y, s, `<g transform="rotate(${rot})"><circle r="56" fill="${C.oro}" ${L(8)}/><circle r="44" fill="none" stroke="#d9a53a" stroke-width="5"/>` +
+    `<path d="M ${est.join(' L ')}Z" fill="#ffe08a" stroke="#d9a53a" stroke-width="4"/>` +
+    `<path d="M -30 -22 L -16 -36" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".9"/>` +
+    `<path d="M 40 -52 l 5 -16 5 16 16 5 -16 5 -5 16 -5 -16 -16 -5Z" fill="#fff" opacity="${br}"/></g>`);
+};
+
+// Indicador de volumen: 10 barritas que suben (nivel 0..1)
+P_volumen = (x, y, s, nivel) => g(x, y, s, Array.from({ length: 10 }, (_, i) => {
+  const h = 30 + i * 22, on = i < Math.round(nivel * 10);
+  return `<rect x="${i * 44}" y="${-h}" width="32" height="${h}" rx="8" fill="${on ? (i > 6 ? C.rojo : i > 3 ? C.amarillo : C.verde) : '#2a3a5c'}" ${L(5)}/>`;
+}).join(''));
+
+// Ondas de vibración ("brrr") alrededor de un punto
+P_brrr = (x, y, s, k = 1) => g(x, y, s, [0, 1, 2].map(i => `<path d="M ${-120 - i * 40} -50 q -24 50 0 100 M ${120 + i * 40} -50 q 24 50 0 100" fill="none" stroke="${C.amarillo}" stroke-width="10" stroke-linecap="round" opacity="${k * (1 - i * .28)}"/>`).join(''));
+
+// Etiqueta fija del mini-misterio (arriba a la izquierda, debajo del texto en pantalla): lupa coral + texto
+P_etiqueta = (texto, y = 400, col = C.coral, pop = 1) => `<g transform="translate(60 ${y}) scale(${pop.toFixed(3)})"><rect x="0" y="0" width="${110 + texto.length * 25}" height="84" rx="24" fill="${C.marino}" stroke="${col}" stroke-width="6"/>` +
+  `<circle cx="46" cy="38" r="18" fill="none" stroke="${col}" stroke-width="8"/><path d="M 59 51 L 74 66" stroke="${col}" stroke-width="10" stroke-linecap="round"/>` +
+  `<text x="92" y="56" font-family="Space Grotesk" font-weight="700" font-size="44" fill="#eef3ff">${texto}</text></g>`;
+
+// Buró con el cajón abierto y Chispa asomada (o: abre 0..1, asoma 0..1, lentes, control, temblor, gelatina, habla, t, ojos)
+P_chispaCajon = (x, y, s, o = {}) => {
+  const ab = o.abre ?? 1, asoma = o.asoma ?? 1, t = o.t || 0, id = 'cj' + Math.round(x) + Math.round(y);
+  const frente = y + s * (-60 + ab * 120);
+  const tb = o.temblor ? Math.sin(t * 80) * 7 * o.temblor : 0;
+  const gx = o.gelatina ? 1 + .12 * Math.sin(t * 22) * o.gelatina : 1, gy = o.gelatina ? 1 - .12 * Math.sin(t * 22) * o.gelatina : 1;
+  const cy = frente + s * 125 - asoma * s * 250;
+  let ch = `<g transform="translate(${(x - 10 * s + tb).toFixed(1)} ${cy.toFixed(1)}) scale(${(gx).toFixed(3)} ${(gy).toFixed(3)})">` + P_chispa(0, 0, s * .78, { ojos: o.ojos, habla: o.habla, t, lentes: o.lentes, ficha: o.ficha, boleta: o.boleta }) + `</g>`;
+  // el control lo abraza por delante (se dibuja encima del frente del cajón para que se vea)
+  const ctrl = o.control && asoma > .6 ? `<g transform="translate(${(x - 20 * s + tb * 1.5).toFixed(1)} ${(cy + 62 * s).toFixed(1)}) rotate(${(o.temblor ? Math.sin(t * 90) * 5 : 0).toFixed(1)})">${P_control(0, 0, .5 * s)}</g>` +
+    (o.temblor ? P_brrr(x - 20 * s, cy + 62 * s, s * .7, o.temblor) : '') : '';
+  return P_buro(x, y, s, ab, 'cuerpo') + `<clipPath id="${id}"><rect x="0" y="0" width="1080" height="${(frente + 150 * s).toFixed(0)}"/></clipPath><g clip-path="url(#${id})">${ch}</g>` +
+    P_buro(x, y, s, ab, 'frente') + ctrl;
+};
+
+// Torre dentro del marco de videollamada (o = opciones de P_torre)
+P_torreLlamada = (x, y, w, h, o = {}) => P_llamada(x, y, w, h, `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#1f0f1a"/>` +
+  P_torre(x + w / 2, y + h * .6, h / 905, o));
+
+
+// ===================== Capítulos 3 y 4 de "Las consolas hablan" (21 nov 2026) =====================
+// Objetos nuevos, todos inventados: el tablero de detective (corcho con tres "fotos", tachuelas y estambre rojo)
+// y la boleta de votación genérica dentro de la pantalla de Chispa (no copia el diseño de ninguna premiación:
+// solo dice "JUEGO DEL AÑO" y una casilla con el texto "GTA VI", sin logotipos ni tipografía oficial).
+
+// Tablero de detective. o: {tachas: [k1, k2, k3] (0..1, dibujo de la tacha), aparece 0..1, t}
+P_tablero = (x, y, s, o = {}) => {
+  const tachas = o.tachas || [0, 0, 0], t = o.t || 0;
+  let out = `<rect x="-398" y="-258" width="796" height="516" rx="18" fill="#8e3b25" ${L()}/>`;
+  out += `<rect x="-380" y="-240" width="760" height="480" rx="8" fill="#c9a36b"/>`;
+  for (let i = 0; i < 60; i++) out += `<circle cx="${-370 + (i * 137) % 740}" cy="${-230 + (i * 89) % 460}" r="${3 + i % 3}" fill="#a8834f"/>`;
+  // las tres fotos (instantáneas) con su dibujo adentro
+  const fotos = [[-250, 10, -5], [0, 30, 3], [250, 10, -3]];
+  const dentro = [
+    // 1: la mano de la tía (uñas rojas, pulsera y cadenita)
+    P_mano(-5, -8, .55, 12, 'tia'),
+    // 2: la manga floreada de la mamá con una tortilla
+    P_mano(10, 45, .42, -10, 'mama', { tortilla: 1 }),
+    // 3: la nuca del dueño con su capucha
+    P_dueno(0, 40, .42, {}),
+  ];
+  const fondos = ['#ffd9e0', '#ffe9c7', '#cfe0ff'];
+  fotos.forEach(([fx, fy, rot], i) => {
+    out += `<g transform="translate(${fx} ${fy}) rotate(${rot})"><rect x="-100" y="-125" width="200" height="245" rx="6" fill="${C.blanco}" ${L(7)}/>` +
+      `<clipPath id="tbF${i}"><rect x="-84" y="-109" width="168" height="168"/></clipPath><rect x="-84" y="-109" width="168" height="168" fill="${fondos[i]}"/>` +
+      `<g clip-path="url(#tbF${i})">${dentro[i]}</g><rect x="-84" y="-109" width="168" height="168" fill="none" stroke="#9aa3b5" stroke-width="3"/>` +
+      `<text x="0" y="100" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="34" fill="${C.marino}">#${i + 1}</text>`;
+    const k = clamp(tachas[i]);
+    if (k > 0) {   // tacha: dos rayas cruzadas de plumón que se dibujan
+      const a = clamp(k * 2), b = clamp(k * 2 - 1), len = 300;
+      out += `<path d="M -80 -100 L 80 60" stroke="${C.marino}" stroke-width="16" stroke-linecap="round" stroke-dasharray="${len}" stroke-dashoffset="${(len * (1 - a)).toFixed(1)}"/>`;
+      if (b > 0) out += `<path d="M 80 -100 L -80 60" stroke="${C.marino}" stroke-width="16" stroke-linecap="round" stroke-dasharray="${len}" stroke-dashoffset="${(len * (1 - b)).toFixed(1)}"/>`;
+    }
+    out += `</g>`;
+  });
+  // estambre rojo en zigzag entre las tachuelas
+  const tach = [[-250, -112], [0, -92], [250, -112], [150, -232]];
+  out += `<path d="M -250 -112 L 0 -92 L 250 -112 M 0 -92 L 150 -232 M -250 -112 Q -120 160 0 -92" fill="none" stroke="${C.rojo}" stroke-width="7" stroke-linecap="round"/>`;
+  // papelito amarillo con signo de interrogación
+  out += `<g transform="translate(150 -195) rotate(6)"><rect x="-55" y="-50" width="110" height="100" fill="${C.amarillo}" ${L(6)}/><text x="0" y="40" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="84" fill="${C.marino}">?</text></g>`;
+  tach.forEach(([a, b]) => out += `<circle cx="${a}" cy="${b}" r="15" fill="${C.coral}" ${L(5)}/><circle cx="${a - 4}" cy="${b - 4}" r="5" fill="#fff" opacity=".8"/>`);
+  return g(x, y, s * (o.aparece ?? 1), out);
+};
+
+// Globo de mensaje "¡GRATIS!" (sin nombre de página, app ni red social y sin enlaces).
+// o: {rojo: bool, tacha: 0..1, parpadea: bool, temblor, t, cola: 'abajo'|'no'}
+P_globoGratis = (x, y, s, o = {}) => {
+  const t = o.t || 0, on = !o.parpadea || (t * 4) % 1 < .6;
+  const col = o.rojo ? C.rojo : C.coral, tb = o.temblor ? Math.sin(t * 70) * 6 * o.temblor : 0;
+  let out = `<rect x="-200" y="-90" width="400" height="180" rx="40" fill="#fff" ${L(9)}/>` +
+    `<path d="M -70 86 L -100 150 L -10 86" fill="#fff" ${L(9)}/><path d="M -66 82 H -14" stroke="#fff" stroke-width="12"/>` +
+    `<text x="0" y="28" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="84" fill="${col}" opacity="${on ? 1 : .35}">¡GRATIS!</text>`;
+  if (o.tacha) out += `<path d="M -170 50 L 170 -40" stroke="${C.rojo}" stroke-width="16" stroke-linecap="round" stroke-dasharray="380" stroke-dashoffset="${(380 * (1 - clamp(o.tacha))).toFixed(1)}"/>`;
+  return g(x + tb, y, s, out);
+};
+
+// Estambre azul cielo que sale del ventilador de Nube (largo 0..1 = cuánto se ha jalado)
+P_estambre = (x0, y0, x1, y1, largo, t = 0) => {
+  let d = `M ${x0} ${y0}`;
+  const n = 14;
+  for (let i = 1; i <= n; i++) { const k = i / n * largo; d += ` L ${lerp(x0, x1, k).toFixed(1)} ${(lerp(y0, y1, k) + Math.sin(i * 1.7 + t * 3) * 26).toFixed(1)}`; }
+  const ex = lerp(x0, x1, largo), ey = lerp(y0, y1, largo);
+  const r = 20 + 50 * largo;
+  let bola = `<circle cx="${ex}" cy="${ey - r * .6}" r="${r}" fill="${C.cielo}" ${L(6)}/>`;
+  for (let i = 0; i < 4; i++) bola += `<path d="M ${ex - r * .8} ${ey - r * .6 + (i - 1.5) * r * .4} q ${r * .8} ${-r * .5} ${r * 1.6} 0" fill="none" stroke="#6f95d6" stroke-width="5"/>`;
+  return `<path d="${d}" fill="none" stroke="${C.cielo}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>` + (largo > .3 ? bola : '');
+};
+
+// Boleta de votación genérica, dibujada en las coordenadas de la pantalla de Chispa (320 × 176, centro en -25, 0).
+// voto 0..1: la palomita verde cae, rebota y se encoge hasta caber en la casilla 3 (la de "GTA VI").
+P_boleta = (voto = 0, t = 0, ojos = true) => {
+  let o = `<rect x="-185" y="-88" width="320" height="176" rx="26" fill="${C.marino}"/>`;
+  o += `<clipPath id="boletaC"><rect x="-185" y="-88" width="320" height="176" rx="26"/></clipPath><g clip-path="url(#boletaC)">`;
+  o += `<rect x="-185" y="-88" width="320" height="38" fill="${C.coral}"/>`;
+  o += `<text x="-62" y="-60" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="25" fill="#fff">JUEGO DEL AÑO</text>`;
+  const cas = [[-168, -38], [-168, 2], [-168, 42], [-22, -38], [-22, 2], [-22, 42]];
+  cas.forEach(([bx, by], i) => {
+    o += `<rect x="${bx}" y="${by}" width="26" height="26" rx="4" fill="${C.blanco}" stroke="${C.cielo}" stroke-width="4"/>`;
+    if (i === 2) o += `<text x="${bx + 36}" y="${by + 22}" font-family="Inter" font-weight="800" font-size="22" fill="#fff">GTA VI</text>`;
+    else o += `<rect x="${bx + 36}" y="${by + 8}" width="${86 - (i % 3) * 14}" height="11" rx="5" fill="${C.gris}"/>`;
+  });
+  if (ojos) o += `<ellipse cx="96" cy="-69" rx="9" ry="10" fill="${C.amarillo}" ${L(3)}/><ellipse cx="119" cy="-69" rx="9" ry="10" fill="${C.amarillo}" ${L(3)}/>`;
+  o += `</g>`;
+  if (voto > 0) {   // palomita: cae grande (rebote) y luego se encoge hasta la casilla 3
+    const cae = E.rebote(clamp(voto / .5)), enc = E.inout(clamp((voto - .55) / .45));
+    const px = lerp(-25, -155, enc), py = lerp(-260, 0, cae) + lerp(0, 55, enc), k = lerp(2.4, .42, enc);
+    o += `<g transform="translate(${px.toFixed(1)} ${py.toFixed(1)}) scale(${k.toFixed(3)})"><path d="M -30 0 L -8 24 L 34 -28" fill="none" stroke="${C.marino}" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `<path d="M -30 0 L -8 24 L 34 -28" fill="none" stroke="${C.verde}" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+  }
+  return o;
+};
+
+
+// ===================== Capítulo 5 de "Las consolas hablan": "La app despertadora" (26 nov 2026) =====================
+// Objeto nuevo: la app despertadora de Torre (ícono genérico de despertador, ventana sin logos) y sus avisos "¡DESPIERTA!".
+// No lleva el logo, los colores ni el nombre de ninguna empresa: es una ventana genérica. También: el botón rojo
+// "ACCESO COMPLETO", el panel de tres candados, el reloj de la esquina y el plato humeante de la mamá.
+
+// Ícono de la app: cuadro redondeado coral con un despertador blanco de dos campanitas
+P_appDespertador = (x, y, s, t = 0, vibra = 0) => {
+  const r = vibra ? Math.sin(t * 60) * 8 * vibra : 0;
+  return g(x, y, s, `<rect x="-110" y="-110" width="220" height="220" rx="52" fill="${C.coral}" ${L()}/>` +
+    `<g transform="rotate(${r.toFixed(1)} 0 10)"><circle cx="-52" cy="-52" r="26" fill="${C.blanco}" ${L(8)}/><circle cx="52" cy="-52" r="26" fill="${C.blanco}" ${L(8)}/>` +
+    `<path d="M -40 66 L -56 84 M 40 66 L 56 84" ${L(10)}/><circle cy="10" r="64" fill="${C.blanco}" ${L(9)}/>` +
+    `<path d="M 0 10 V -26 M 0 10 L 26 24" ${L(9)}/><circle cy="10" r="7" fill="${C.marino}"/></g>`);
+};
+
+// Ventana genérica de la app (barra marina con tres puntitos, sin logo ni nombre de ninguna empresa). k: 0..1 se abre
+P_appVentana = (x, y, w, h, k = 1, inner = '') => {
+  const kk = E.back(k);
+  return `<g transform="translate(${x + w / 2} ${y + h / 2}) scale(${kk.toFixed(3)}) translate(${-x - w / 2} ${-y - h / 2})">` +
+    `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="26" fill="#f4f7ff" ${L()}/>` +
+    `<path d="M ${x} ${y + 26} Q ${x} ${y} ${x + 26} ${y} H ${x + w - 26} Q ${x + w} ${y} ${x + w} ${y + 26} V ${y + 64} H ${x}Z" fill="${C.marino}"/>` +
+    [0, 1, 2].map(i => `<circle cx="${x + 40 + i * 34}" cy="${y + 33}" r="10" fill="${[C.rojo, C.amarillo, C.verde][i]}"/>`).join('') +
+    P_appDespertador(x + w - 52, y + 33, .2) + inner + `</g>`;
+};
+
+// Aviso (notificación) "¡DESPIERTA!": rectángulo blanco con borde cielo
+P_aviso = (x, y, s, rot = 0, op = 1, texto = '¡DESPIERTA!') => g(x, y, s, `<g transform="rotate(${rot})" opacity="${op.toFixed(2)}"><rect x="-200" y="-56" width="400" height="112" rx="28" fill="#fff" stroke="${C.cielo}" stroke-width="10"/>` +
+  `<rect x="-200" y="-56" width="400" height="112" rx="28" fill="none" ${L(4)}/>` + P_appDespertador(-140, 0, .3) +
+  `<text x="40" y="18" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="50" fill="${C.marino}">${texto}</text></g>`);
+
+// Botón rojo grande "ACCESO COMPLETO" (apachurra 0..1)
+P_botonAcceso = (x, y, s, apachurra = 0, o_txtY = 180) => g(x, y, s, `<ellipse cx="0" cy="70" rx="250" ry="60" fill="#3a4258" ${L()}/>` +
+  `<rect x="-250" y="${10 + 20 * apachurra}" width="500" height="60" fill="#3a4258"/><path d="M -250 ${10 + 20 * apachurra} V 70 M 250 ${10 + 20 * apachurra} V 70" ${L()}/>` +
+  `<ellipse cx="0" cy="${10 + 20 * apachurra}" rx="250" ry="60" fill="${C.rojo}" ${L()}/><ellipse cx="-80" cy="${-6 + 20 * apachurra}" rx="70" ry="18" fill="#fff" opacity=".35"/>` +
+  `<text x="0" y="${o_txtY}" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="56" fill="#fff" stroke="${C.marino}" stroke-width="10" paint-order="stroke">ACCESO COMPLETO</text>`);
+
+// Candado genérico (cerrado 0..1: el arco baja)
+P_candado = (x, y, s, col = C.amarillo, cierra = 1) => g(x, y, s, `<path d="M -34 ${-10 - 26 * (1 - cierra)} V -44 Q -34 -84 0 -84 Q 34 -84 34 -44 V ${-10 - 26 * (1 - cierra)}" fill="none" ${L(14)}/>` +
+  `<rect x="-50" y="-16" width="100" height="84" rx="16" fill="${col}" ${L(9)}/><circle cy="18" r="10" fill="${C.marino}"/><path d="M 0 22 V 42" ${L(8)}/>`);
+
+// Panel de tres niveles con candados (solo íconos genéricos); resalta el nivel n (0..2) en rojo
+P_candados = (x, y, s, n = 2, cierra = 1) => g(x, y, s, `<rect x="-210" y="-250" width="420" height="500" rx="34" fill="#f4f7ff" ${L()}/>` +
+  [0, 1, 2].map(i => `<rect x="-180" y="${-220 + i * 150}" width="360" height="130" rx="22" fill="${i === n ? '#ffd6db' : '#e3ebff'}" stroke="${i === n ? C.rojo : C.cielo}" stroke-width="8"/>` +
+    P_candado(-110, -150 + i * 150 + 10, .7, i === n ? C.rojo : [C.verde, C.amarillo, C.rojo][i], i === n ? cierra : 1) +
+    `<rect x="-40" y="${-178 + i * 150}" width="${180 - i * 30}" height="20" rx="10" fill="#9aa8c8"/><rect x="-40" y="${-140 + i * 150}" width="${120 + i * 20}" height="20" rx="10" fill="#c2cce3"/>`).join(''));
+
+// Reloj de la esquina: recuadro con la hora en números grandes (texto libre, p. ej. "6:45 p. m."); tiembla con temblor 0..1
+P_horaEsq = (x, y, texto, col = C.amarillo, temblor = 0, t = 0) => {
+  const dx = temblor ? Math.sin(t * 70) * 6 * temblor : 0;
+  return `<g transform="translate(${(x + dx).toFixed(1)} ${y})"><rect x="0" y="0" width="390" height="96" rx="24" fill="${C.marino}" stroke="${col}" stroke-width="6"/>` +
+    `<circle cx="46" cy="48" r="20" fill="none" stroke="${col}" stroke-width="7"/><path d="M 46 48 V 34 M 46 48 L 56 54" stroke="${col}" stroke-width="6" stroke-linecap="round"/>` +
+    `<text x="225" y="66" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="50" fill="${col}">${texto}</text></g>`;
+};
+
+// Plato humeante (sin comida de marca: arroz y un guisado genérico)
+P_platoCena = (x, y, s, t = 0) => g(x, y, s, `<ellipse cx="0" cy="10" rx="150" ry="46" fill="${C.blanco}" ${L(9)}/><ellipse cx="0" cy="0" rx="100" ry="26" fill="#c0603a"/>` +
+  `<ellipse cx="-40" cy="-4" rx="44" ry="16" fill="#fff6d8"/>` +
+  [0, 1, 2].map(i => { const k = (t * .9 + i / 3) % 1; return `<path d="M ${-50 + i * 50} ${-30 - k * 110} q 18 -24 0 -48" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" opacity="${((1 - k) * .85).toFixed(2)}"/>`; }).join(''));
+
+// Escenario fijo del cap. 5: la sala de noche (sin tele: solo su luz), la puerta de la cocina a la derecha, el mueble con
+// Nube, Chispa y la bolsa del mandado, y el dueño de espaldas en el sillón (o: dormido por omisión, infla 0..1 la capucha,
+// salta 0..1 brinca como resorte, y: altura del sillón)
+P_salaC5 = (u, o = {}) => P_sala({ int: o.int ?? .45, glow: o.glow || C.cielo, teleX: 540 }) +
+  `<path d="M 780 1300 V 830 Q 780 680 920 680 Q 1060 680 1060 830 V 1300" fill="#8a5a3f" ${L(12)}/>` +
+  `<path d="M 806 1300 V 836 Q 806 706 920 706 Q 1034 706 1034 836 V 1300" fill="#ffe9b8" ${L(8)}/>` +
+  Array.from({ length: 6 }, (_, i) => `<path d="M 806 ${980 + i * 54} H 1034" stroke="#f2d39a" stroke-width="5"/>`).join('') +
+  `<rect x="830" y="900" width="190" height="34" fill="${C.azul}" opacity=".3"/><rect x="860" y="790" width="56" height="66" rx="8" fill="#fff" ${L(6)}/><rect x="950" y="770" width="60" height="86" rx="8" fill="${C.coral}" ${L(6)}/>` +
+  P_mueble(100, 1150, 640);
+P_nubeC5 = (u, o = {}) => P_nube(330, 1062, .5, { fan: u * 300, t: u, ...o });
+P_chispaC5 = (u, o = {}) => P_chispa(590 + (o.temblor ? Math.sin(u * 70) * 6 : 0), 1092 + (o.dy || 0), .42, { t: u, ...o });
+P_bolsaC5 = () => P_bolsa(170, 1013, .55);
+P_duenoC5 = (u, o = {}) => {
+  const y = o.y ?? 1520, sal = clamp(o.salta || 0), dy = -260 * Math.sin(Math.PI * Math.min(1, sal * 1.2)) * (sal < .83 ? 1 : 0) - (sal >= .83 ? 40 : 0);
+  const inf = 1 + .1 * (o.infla || 0), dorm = !sal;
+  return P_sillon(540, y + 180, 1.05) + `<g transform="translate(560 ${y}) scale(${inf.toFixed(3)} 1) translate(-560 ${-y})">` +
+    P_dueno(560, y + dy, 1, { dormido: dorm, control: dorm, glow: o.glow || C.cielo }) + `</g>` + (dorm ? P_zzz(660, y - 190, u) : '');
+};
+
+// Serie 2 de Pixeltlán, "El Primo Yona": la familia y la sala floreada, en SVG plano (mismo estilo que personajes.js:
+// formas planas, líneas gruesas marino #0d1f3c). Se carga después de personajes.js (usa C, L, g, clamp, E, lerp, P_control).
+// Todo es diseño propio: ningún logotipo ni marca, ningún personaje real ni de otra caricatura; el control es genérico
+// (sin símbolos de botones) y la tele nunca muestra el juego: solo se ve de espaldas o como luz de colores.
+// Fichas: OUTPUTS/2026-11-20-guiones-videos-animados-pixeltlan.md (sección "Serie 2").
+// Origen de cada personaje: el punto de la cadera (donde se sienta). Arriba es y negativa.
+const CY = {
+  piel: '#c98b62', pielY: '#b97a52', pielL: '#d9a37a', pielA: '#e0b18e', pelo: '#1b1b24', ojera: '#7b4fa8',
+  pants: '#8b93a6', boca: '#6b1f2a', lengua: '#e86a6a', cafe: '#8e3b25', cafe2: '#6f2c1b', lente: '#d62839',
+  canas: '#eef0f4', canas2: '#c9ced8', rebozo: '#9aa3b5', rebozo2: '#7c8597', falda: '#3b4a6b', rubor: '#f08a7a',
+};
+
+// Brazo de dos tramos (hombro → codo → mano) con manga de color y mano redonda
+function brazoY(x1, y1, xc, yc, x2, y2, manga, piel = CY.piel, w = 46, mano = 26) {
+  const d = `M ${x1} ${y1} Q ${xc} ${yc} ${x2} ${y2}`;
+  return `<path d="${d}" fill="none" stroke="${C.marino}" stroke-width="${w + 18}" stroke-linecap="round"/>` +
+    `<path d="${d}" fill="none" stroke="${manga}" stroke-width="${w}" stroke-linecap="round"/>` +
+    `<circle cx="${x2}" cy="${y2}" r="${mano}" fill="${piel}" ${L(8)}/>`;
+}
+
+// La "P" de píxeles de Pixeltlán (la del logo propio del sitio), en un solo color
+function pPixel(x, y, k, col = C.coral) {
+  const r = [[16, 14, 8, 36], [16, 14, 22, 8], [38, 22, 8, 10], [16, 32, 22, 8], [40, 40, 10, 10]];
+  return `<g transform="translate(${x} ${y}) scale(${k}) translate(-33 -32)">` + r.map(([a, b, w, h]) => `<rect x="${a}" y="${b}" width="${w}" height="${h}" fill="${col}"/>`).join('') + `</g>`;
+}
+
+// Ojos genéricos de caricatura. tipo: normal|panico|harto|cerrados|feliz|llanto|rojo|seria|entrecerrados|grande
+function ojosY(cx, cy, sep, tipo, mx = 0, my = 0, t = 0, rx = 30, ry = 34) {
+  let s = '';
+  [-1, 1].forEach(lado => {
+    const x = cx + lado * sep;
+    if (tipo === 'cerrados') { s += `<path d="M ${x - 24} ${cy} Q ${x} ${cy + 12} ${x + 24} ${cy}" fill="none" ${L(8)}/>`; return; }
+    if (tipo === 'feliz') { s += `<path d="M ${x - 24} ${cy + 6} Q ${x} ${cy - 22} ${x + 24} ${cy + 6}" fill="none" ${L(9)}/>`; return; }
+    if (tipo === 'llanto') {
+      s += `<path d="M ${x - 26} ${cy - 4} Q ${x} ${cy + 14} ${x + 26} ${cy - 4}" fill="none" ${L(9)}/>`;
+      const k = (t * 1.6) % 1;
+      s += `<path d="M ${x + lado * 6} ${cy + 8} Q ${x + lado * 20} ${cy + 60} ${x + lado * 10} ${cy + 110 + 40 * k}" fill="none" stroke="${C.cielo}" stroke-width="16" stroke-linecap="round" opacity=".95"/>`;
+      s += gota(x + lado * 14, cy + 70 + 90 * k, .55, 1 - k);
+      return;
+    }
+    if (tipo === 'brillo') {   // ojos de píxeles dorados (asombro gamer, cap. 2)
+      s += `<circle cx="${x}" cy="${cy}" r="${rx + 24}" fill="${C.amarillo}" opacity="${.3 + .15 * Math.sin(t * 14)}"/>`;
+      s += `<ellipse cx="${x}" cy="${cy}" rx="${rx + 4}" ry="${ry + 2}" fill="#1a3460" ${L(7)}/>`;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (Math.abs(i) + Math.abs(j) < 2)
+        s += `<rect x="${x + i * 14 - 6}" y="${cy + j * 14 - 6}" width="12" height="12" fill="${(i || j) ? C.amarillo : '#fff'}"/>`;
+      return;
+    }
+    if (tipo === 'apagado') {   // especial: ojos de píxeles apagados (derrota)
+      s += `<ellipse cx="${x}" cy="${cy}" rx="${rx + 4}" ry="${ry + 2}" fill="#3a4258" ${L(7)}/>`;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (Math.abs(i) + Math.abs(j) < 2)
+        s += `<rect x="${x + i * 14 - 6}" y="${cy + j * 14 - 6}" width="12" height="12" fill="${(i || j) ? '#6b7387' : '#8b93a6'}"/>`;
+      return;
+    }
+    if (tipo === 'rojo') {   // ojos de píxeles rojos (furia gamer)
+      s += `<circle cx="${x}" cy="${cy}" r="${rx + 26}" fill="${C.rojo}" opacity="${.25 + .1 * Math.sin(t * 20)}"/>`;
+      s += `<ellipse cx="${x}" cy="${cy}" rx="${rx + 4}" ry="${ry + 2}" fill="#2a0a12" ${L(7)}/>`;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (Math.abs(i) + Math.abs(j) < 2)
+        s += `<rect x="${x + i * 14 - 6}" y="${cy + j * 14 - 6}" width="12" height="12" fill="${(i || j) ? C.rojo : '#ffd0d0'}"/>`;
+      return;
+    }
+    let w = rx, h = ry, pr = 13;
+    if (tipo === 'panico') { w = rx + 6; h = ry + 10; pr = 6; }
+    if (tipo === 'grande') { w = rx + 4; h = ry + 6; pr = 15; }
+    if (tipo === 'entrecerrados') { h = 9; pr = 0; }
+    if (tipo === 'seria') { h = ry * .7; }
+    s += `<ellipse cx="${x}" cy="${cy}" rx="${w}" ry="${h}" fill="#fff" ${L(7)}/>`;
+    if (pr) s += `<circle cx="${x + mx * w * .45}" cy="${cy + my * h * .4}" r="${pr}" fill="${C.marino}"/><circle cx="${x + mx * w * .45 + pr * .35}" cy="${cy + my * h * .4 - pr * .4}" r="${pr * .32}" fill="#fff"/>`;
+    if (tipo === 'harto' || tipo === 'seria') s += `<path d="M ${x - w} ${cy - h * .15} A ${w} ${h} 0 0 1 ${x + w} ${cy - h * .15}Z" fill="${CY.piel}" ${L(7)}/><path d="M ${x - w - 4} ${cy - h * .15} H ${x + w + 4}" ${L(9)}/>`;
+  });
+  return s;
+}
+
+// Boca: habla (0..1) abre la boca; si no habla, usa la expresión
+function bocaY(x, y, hab, expr = 'neutral', ancho = 1, labio = null) {
+  if (hab > 0.06 || expr === 'grito' || expr === 'o') {
+    const a = expr === 'grito' ? 1 : expr === 'o' ? .45 : hab;
+    const rx = (22 + 12 * a) * ancho, ry = 6 + 30 * a;
+    return `<ellipse cx="${x}" cy="${y + ry * .4}" rx="${rx}" ry="${ry}" fill="${CY.boca}" ${L(7, labio || C.marino)}/>` +
+      (a > .3 ? `<ellipse cx="${x}" cy="${y + ry * 1.05}" rx="${rx * .55}" ry="${ry * .35}" fill="${CY.lengua}"/>` : '');
+  }
+  const col = labio || C.marino;
+  if (expr === 'sonrisa') return `<path d="M ${x - 30 * ancho} ${y - 4} Q ${x} ${y + 26} ${x + 30 * ancho} ${y - 4}" fill="none" ${L(8, col)}/>`;
+  if (expr === 'sonrisota') return `<path d="M ${x - 36 * ancho} ${y - 8} Q ${x} ${y + 40} ${x + 36 * ancho} ${y - 8}Z" fill="${CY.boca}" ${L(7, col)}/>`;
+  if (expr === 'triste') return `<path d="M ${x - 26} ${y + 10} Q ${x} ${y - 14} ${x + 26} ${y + 10}" fill="none" ${L(8, col)}/>`;
+  if (expr === 'chueca') return `<path d="M ${x - 26} ${y + 4} Q ${x} ${y - 4} ${x + 28} ${y - 8}" fill="none" ${L(8, col)}/>`;
+  if (expr === 'trompa') return `<ellipse cx="${x + 22}" cy="${y - 2}" rx="26" ry="15" fill="${CY.boca}" ${L(7, col)}/><path d="M ${x + 36} ${y - 2} h 14" ${L(5, col)}/>`;
+  if (expr === 'sopla') return `<circle cx="${x}" cy="${y}" r="11" fill="${CY.boca}" ${L(6, col)}/>`;
+  return `<path d="M ${x - 24} ${y} H ${x + 24}" ${L(8, col)}/>`;
+}
+
+// ---------- YONA (Jonathan, el primo gamer) ----------
+// o: {pose:'sentado'|'de_pie', ojos, boca, habla, mx, my, mechon:0 (parado)..1 (caído), brazos:'control'|'cara'|'drama'|'abajo'|'voltear',
+//     control: bool, controlRot, cabeza: grados, t}
+P_yona = function (x, y, s, o = {}) {
+  const t = o.t || 0, hab = o.habla || 0, pie = o.pose === 'de_pie';
+  let out = '';
+  // piernas: pants gris, calcetas blancas y chanclas
+  const pierna = lado => {
+    const px = lado * 58;
+    if (pie) return `<rect x="${px - 38}" y="-10" width="76" height="300" rx="30" fill="${CY.pants}" ${L()}/>` +
+      `<rect x="${px - 32}" y="270" width="64" height="56" rx="16" fill="#fff" ${L(8)}/>` +
+      `<path d="M ${px - 50} 352 Q ${px} 330 ${px + 50} 352 L ${px + 50} 362 L ${px - 50} 362Z" fill="#253047" ${L(8)}/><path d="M ${px - 30} 330 Q ${px} 345 ${px + 30} 330" fill="none" stroke="${C.azul}" stroke-width="14" stroke-linecap="round"/>`;
+    return `<rect x="${px - 44}" y="-20" width="88" height="90" rx="34" fill="${CY.pants}" ${L()}/>` +
+      `<rect x="${px - 36}" y="40" width="72" height="190" rx="28" fill="${CY.pants}" ${L()}/>` +
+      `<rect x="${px - 32}" y="205" width="64" height="50" rx="14" fill="#fff" ${L(8)}/>` +
+      `<path d="M ${px - 50} 278 Q ${px} 258 ${px + 50} 278 L ${px + 50} 290 L ${px - 50} 290Z" fill="#253047" ${L(8)}/><path d="M ${px - 30} 258 Q ${px} 272 ${px + 30} 258" fill="none" stroke="${C.azul}" stroke-width="14" stroke-linecap="round"/>`;
+  };
+  out += pierna(-1) + pierna(1);
+  // capucha atrás del cuello
+  out += `<path d="M -120 -250 Q -130 -330 0 -320 Q 130 -330 120 -250Z" fill="${C.marino2}" ${L()}/>`;
+  // sudadera marino (torso un poco jorobado)
+  out += `<path d="M -150 -240 Q -185 -120 -160 15 Q 0 40 160 15 Q 185 -120 150 -240 Q 0 -275 -150 -240Z" fill="${C.marino}" ${L()}/>`;
+  out += `<path d="M -138 -228 Q -170 -120 -148 2" fill="none" stroke="${C.marino2}" stroke-width="8" stroke-linecap="round"/>`;
+  out += `<path d="M -90 -40 Q 0 -60 90 -40 L 105 5 L -105 5Z" fill="${C.marino2}" stroke="#2a4677" stroke-width="5"/>`;   // bolsa canguro
+  out += pPixel(0, -150, 2.3);                                                                                                       // la P coral
+  // cuello y audífonos colgados
+  out += `<rect x="-32" y="-300" width="64" height="70" rx="20" fill="${CY.pielY}" ${L(8)}/>`;
+  out += `<path d="M -100 -255 Q 0 -190 100 -255" fill="none" ${L(22)}/><path d="M -100 -255 Q 0 -190 100 -255" fill="none" stroke="#4a5470" stroke-width="10"/>`;
+  out += `<rect x="-132" y="-285" width="48" height="66" rx="20" fill="#2b3348" ${L(8)}/><rect x="84" y="-285" width="48" height="66" rx="20" fill="#2b3348" ${L(8)}/>`;
+  out += `<rect x="-124" y="-270" width="12" height="36" rx="6" fill="${C.cielo}"/><rect x="112" y="-270" width="12" height="36" rx="6" fill="${C.cielo}"/>`;
+  // cabeza
+  let cab = '';
+  cab += `<circle cx="-116" cy="-398" r="26" fill="${CY.piel}" ${L(8)}/><circle cx="116" cy="-398" r="26" fill="${CY.piel}" ${L(8)}/>`;
+  cab += `<ellipse cx="0" cy="-400" rx="118" ry="128" fill="${CY.piel}" ${L()}/>`;
+  // pelo negro alborotado
+  cab += `<path d="M -124 -410 Q -140 -470 -110 -505 L -120 -540 L -80 -525 Q -60 -560 -20 -548 L 0 -580 L 25 -548 Q 70 -560 92 -520 L 130 -530 L 116 -490 Q 140 -460 124 -410 Q 110 -460 70 -468 Q 30 -446 -10 -470 Q -60 -448 -100 -470 Q -120 -450 -124 -410Z" fill="${CY.pelo}" ${L(8)}/>`;
+  // el mechón: parado (0) o caído sobre la frente (1)
+  const m = clamp(o.mechon || 0);
+  const tx = lerp(30, 40, m), ty = lerp(-675, -405, m), qx = lerp(-20, 110, m), qy = lerp(-610, -540, m);
+  const dm = `M 5 -545 Q ${qx} ${qy} ${tx} ${ty}`;
+  cab += `<path d="${dm}" fill="none" stroke="${C.marino}" stroke-width="34" stroke-linecap="round"/><path d="${dm}" fill="none" stroke="${CY.pelo}" stroke-width="18" stroke-linecap="round"/>`;
+  if (o.espuma) [[0, 0, 26], [-26, 14, 18], [24, 18, 20], [6, -26, 14], [-10, 30, 12]].forEach(([a, b, r]) =>
+    cab += `<circle cx="${tx + a}" cy="${ty + b}" r="${r}" fill="#ffffff" stroke="${C.cielo}" stroke-width="4" opacity=".95"/>`);
+  // cejas
+  const tipo = o.ojos || 'normal';
+  const cejaUp = tipo === 'panico' ? -22 : tipo === 'harto' ? 6 : tipo === 'rojo' ? 10 : 0;
+  const angC = tipo === 'rojo' ? 14 : tipo === 'llanto' || tipo === 'triste' ? -14 : 0;
+  cab += `<path d="M -78 ${-462 + cejaUp + angC * .6} L -18 ${-462 + cejaUp - angC * .6}" ${L(12)}/><path d="M 18 ${-462 + cejaUp - angC * .6} L 78 ${-462 + cejaUp + angC * .6}" ${L(12)}/>`;
+  // ojeras moradas permanentes
+  cab += `<path d="M -72 -368 Q -46 -352 -20 -368" fill="none" stroke="${CY.ojera}" stroke-width="8" stroke-linecap="round"/><path d="M 20 -368 Q 46 -352 72 -368" fill="none" stroke="${CY.ojera}" stroke-width="8" stroke-linecap="round"/>`;
+  cab += ojosY(0, -405, 46, tipo, o.mx || 0, o.my || 0, t);
+  cab += `<path d="M 0 -390 Q 14 -360 -4 -352" fill="none" stroke="${CY.pielY}" stroke-width="8" stroke-linecap="round"/>`;
+  cab += bocaY(0, -322, hab, o.boca || 'neutral');
+  out += `<g transform="rotate(${o.cabeza || 0} 0 -290)">${cab}</g>`;
+  // brazos
+  const br = o.brazos || (o.control ? 'control' : 'abajo');
+  const sh = (lx) => lx * 140, MG = '#24407a';
+  if (br === 'control') {
+    out += brazoY(sh(-1), -222, -175, -80, -55, -110, MG) + brazoY(sh(1), -222, 175, -80, 55, -110, MG);
+    if (o.control !== false) out += `<g transform="translate(0 -112) rotate(${o.controlRot || 0})">${P_control(0, 0, .5)}</g>`;
+  } else if (br === 'cara') {      // se tapa la cara
+    out += brazoY(sh(-1), -222, -190, -200, -48, -408, MG, CY.piel, 46, 40) + brazoY(sh(1), -222, 190, -200, 48, -408, MG, CY.piel, 46, 40);
+  } else if (br === 'drama') {     // mano en la frente, como de telenovela
+    out += brazoY(sh(1), -222, 210, -330, 60, -480, MG, CY.piel, 46, 32) + brazoY(sh(-1), -222, -250, -250, -330, -330, MG, CY.piel, 46, 30);
+  } else if (br === 'senala') {    // señala la tele (brazo derecho estirado)
+    out += brazoY(sh(-1), -222, -190, -120, -170, -10, MG) + brazoY(sh(1), -222, 240, -260, 330, -330, MG) + `<path d="M 340 -345 L 380 -380" ${L(16, CY.piel)}/>`;
+  } else if (br === 'voltear') {   // le voltea el control a la tía (brazo hacia la derecha)
+    out += brazoY(sh(-1), -222, -175, -80, -60, -100, MG) + brazoY(sh(1), -222, 230, -170, o.alcance ?? 300, -150, MG);
+  } else if (br === 'arriba') {   // cap. 3: brazos arriba, como luchador
+    out += brazoY(sh(-1), -222, -250, -360, -215, -540, MG, CY.piel, 46, 32) + brazoY(sh(1), -222, 250, -360, 215, -540, MG, CY.piel, 46, 32);
+  } else if (br === 'sostiene') { // especial: sostiene algo con las dos manos (o.objeto, SVG local; manos en o.h1/o.h2 = [x, y])
+    const [h1x, h1y] = o.h1 || [-110, -170], [h2x, h2y] = o.h2 || [110, -170];
+    out += o.objeto || '';
+    out += brazoY(sh(-1), -222, (sh(-1) + h1x) / 2 - 90, (-222 + h1y) / 2 + 60, h1x, h1y, MG) + brazoY(sh(1), -222, (sh(1) + h2x) / 2 + 90, (-222 + h2y) / 2 + 60, h2x, h2y, MG);
+  } else if (br === 'abraza') {   // cap. 3: abraza el control contra el pecho
+    out += `<g transform="translate(0 -150) rotate(-12)">${P_control(0, 0, .62)}</g>`;
+    out += brazoY(sh(-1), -222, -200, -90, 40, -120, MG) + brazoY(sh(1), -222, 200, -90, -40, -150, MG);
+  } else {
+    out += brazoY(sh(-1), -222, -190, -120, -170, -10, MG) + brazoY(sh(1), -222, 190, -120, 170, -10, MG);
+  }
+  return g(x, y, s, `<g transform="rotate(${o.rot || 0} 0 ${pie ? 360 : 0})">${out}</g>`);
+};
+
+// ---------- TÍA CHELA ----------
+// o: {pose:'sentada'|'de_pie', ojos, boca, habla, mx, inclina (grados, todo el cuerpo), brazos:'control'|'saluda'|'bolsa'|'botones',
+//     controlRot (180 = al revés), t}
+P_tia = function (x, y, s, o = {}) {
+  const t = o.t || 0, hab = o.habla || 0, pie = o.pose === 'de_pie';
+  let out = '';
+  // falda café y piernas
+  if (pie) {
+    out += `<rect x="-75" y="140" width="50" height="110" rx="20" fill="${CY.piel}" ${L(8)}/><rect x="25" y="140" width="50" height="110" rx="20" fill="${CY.piel}" ${L(8)}/>`;
+    out += `<path d="M -95 262 Q -50 230 -10 262Z" fill="${C.rojo}" ${L(8)}/><path d="M 10 262 Q 50 230 95 262Z" fill="${C.rojo}" ${L(8)}/>`;
+    out += `<path d="M -150 -10 L -165 160 Q 0 185 165 160 L 150 -10Z" fill="#6e4a8f" ${L()}/>`;
+  } else {
+    out += `<rect x="-95" y="60" width="62" height="150" rx="24" fill="${CY.piel}" ${L(8)}/><rect x="33" y="60" width="62" height="150" rx="24" fill="${CY.piel}" ${L(8)}/>`;
+    out += `<path d="M -115 222 Q -64 190 -15 222Z" fill="${C.rojo}" ${L(8)}/><path d="M 15 222 Q 64 190 115 222Z" fill="${C.rojo}" ${L(8)}/>`;
+    out += `<rect x="-160" y="-20" width="320" height="110" rx="44" fill="#6e4a8f" ${L()}/>`;
+  }
+  // blusa de flores coral (cuerpo redondito)
+  out += `<path d="M -130 -215 Q -190 -100 -160 10 Q 0 40 160 10 Q 190 -100 130 -215 Q 0 -245 -130 -215Z" fill="${C.coral}" ${L()}/>`;
+  [[-110, -150], [-60, -200], [80, -190], [120, -110], [-140, -60], [130, -30]].forEach(([a, b]) =>
+    out += `<g transform="translate(${a} ${b})">${[0, 72, 144, 216, 288].map(r => `<ellipse rx="8" ry="15" cy="-12" fill="#ffd1c2" transform="rotate(${r})"/>`).join('')}<circle r="6" fill="${C.amarillo}"/></g>`);
+  // mandil de cuadritos azules
+  out += `<pattern id="cuadritos" width="36" height="36" patternUnits="userSpaceOnUse"><rect width="36" height="36" fill="#eef3ff"/><rect width="18" height="18" fill="${C.cielo}"/><rect x="18" y="18" width="18" height="18" fill="${C.cielo}"/><rect x="18" width="18" height="18" fill="#c9dbff"/><rect y="18" width="18" height="18" fill="#c9dbff"/></pattern>`;
+  out += `<path d="M -70 -190 L 70 -190 L 75 -110 Q 120 -100 115 -60 L 110 ${pie ? 150 : 80} Q 0 ${pie ? 170 : 100} -110 ${pie ? 150 : 80} L -115 -60 Q -120 -100 -75 -110Z" fill="url(#cuadritos)" ${L(8)}/>`;
+  out += `<path d="M -70 -190 L -95 -235 M 70 -190 L 95 -235" ${L(8)}/>`;
+  // cuello
+  out += `<rect x="-30" y="-262" width="60" height="56" rx="18" fill="${CY.pielY}" ${L(8)}/>`;
+  // cabeza
+  let cab = '';
+  const rizos = (pts, r) => pts.map(([a, b]) => `<circle cx="${a}" cy="${b}" r="${r}" fill="${CY.cafe}" ${L(8)}/>`).join('');
+  cab += rizos([[-120, -300], [120, -300], [-130, -350], [130, -350], [-118, -405], [118, -405], [-85, -448], [85, -448], [-35, -470], [35, -470], [0, -478]], 46);
+  cab += `<ellipse cx="0" cy="-330" rx="114" ry="118" fill="${CY.piel}" ${L()}/>`;
+  cab += rizos([[-70, -425], [-25, -440], [25, -440], [70, -425]], 34);
+  cab += `<path d="M -100 -410 Q 0 -460 100 -410" fill="none" stroke="${CY.cafe}" stroke-width="20"/>`;
+  // aretes de arracada
+  cab += `<circle cx="-112" cy="-270" r="22" fill="none" stroke="${C.oro}" stroke-width="9"/><circle cx="112" cy="-270" r="22" fill="none" stroke="${C.oro}" stroke-width="9"/>`;
+  const tipo = o.ojos || 'normal';
+  const ceja = tipo === 'seria' ? 10 : tipo === 'grande' ? -16 : 0;
+  cab += `<path d="M -80 ${-392 + ceja} Q -48 ${-404 + ceja} -18 ${-392 + ceja + (tipo === 'seria' ? 8 : 0)}" fill="none" ${L(10, CY.cafe2)}/><path d="M 18 ${-392 + ceja + (tipo === 'seria' ? 8 : 0)} Q 48 ${-404 + ceja} 80 ${-392 + ceja}" fill="none" ${L(10, CY.cafe2)}/>`;
+  cab += ojosY(0, -345, 46, tipo, o.mx || 0, o.my || 0, t, 22, 25);
+  // lentes rojos con cadenita
+  cab += `<rect x="-88" y="-378" width="80" height="64" rx="22" fill="#ffffff" fill-opacity=".18" stroke="${CY.lente}" stroke-width="10"/><rect x="8" y="-378" width="80" height="64" rx="22" fill="#ffffff" fill-opacity=".18" stroke="${CY.lente}" stroke-width="10"/><path d="M -8 -350 Q 0 -360 8 -350" fill="none" stroke="${CY.lente}" stroke-width="8"/>`;
+  cab += `<path d="M -88 -345 Q -125 -220 0 -205 Q 125 -220 88 -345" fill="none" stroke="${C.oro}" stroke-width="5" stroke-dasharray="3 9" stroke-linecap="round"/>`;
+  cab += `<circle cx="-72" cy="-285" r="18" fill="${CY.rubor}" opacity=".6"/><circle cx="72" cy="-285" r="18" fill="${CY.rubor}" opacity=".6"/>`;
+  cab += `<path d="M 0 -330 Q 12 -305 -4 -298" fill="none" stroke="${CY.pielY}" stroke-width="8" stroke-linecap="round"/>`;
+  cab += bocaY(0, -268, hab, o.boca || 'sonrisa', .9, '#b3202f');
+  out += `<g transform="rotate(${o.cabeza || 0} 0 -240)">${cab}</g>`;
+  // brazos (blusa coral, uñas rojas)
+  const br = o.brazos || 'control';
+  const uñas = (hx, hy) => `<circle cx="${hx - 12}" cy="${hy - 20}" r="7" fill="${C.rojo}"/><circle cx="${hx + 10}" cy="${hy - 22}" r="7" fill="${C.rojo}"/>`;
+  if (br === 'control' || br === 'botones') {
+    const j = br === 'botones' ? Math.sin(t * 50) * 10 : 0;
+    out += brazoY(-125, -195, -170, -60, -50 + j, -95, C.coral) + brazoY(125, -195, 170, -60, 50 - j, -95, C.coral);
+    out += `<g transform="translate(${j * .5} ${-100 + Math.abs(j) * .4}) rotate(${o.controlRot || 0})">${P_control(0, 0, .5)}</g>`;
+    out += uñas(-50 + j, -95) + uñas(50 - j, -95);
+  } else if (br === 'saluda') {
+    const w = Math.sin(t * 14) * 16;
+    out += brazoY(-125, -195, -170, -60, -50, -95, C.coral) + `<g transform="translate(0 -100) rotate(${o.controlRot || 0})">${P_control(0, 0, .5)}</g>` + uñas(-50, -95);
+    out += `<g transform="rotate(${w} 125 -195)">` + brazoY(125, -195, 230, -230, 215, -400, C.coral, CY.piel, 46, 34) + `<path d="M 200 -440 V -470 M 220 -440 V -478 M 240 -432 V -462" ${L(14, CY.piel)}/>` + `</g>`;
+  } else if (br === 'bolsa') {     // entra con la bolsa del mandado y pide el control con la otra mano
+    out += brazoY(-125, -195, -200, -100, -190, 10, C.coral);
+    out += `<g transform="translate(-190 30) rotate(${Math.sin(t * 6) * 5})"><path d="M -60 0 Q -70 -60 -20 -40 M 60 0 Q 70 -60 20 -40" fill="none" ${L(8)}/><path d="M -80 0 L 80 0 L 95 190 Q 0 215 -95 190Z" fill="#f4f6fb" ${L()}/><path d="M -70 60 H 70 M -78 120 H 78" stroke="${C.azul}" stroke-width="10"/><circle cx="-30" cy="-12" r="22" fill="${C.verde}" ${L(6)}/><path d="M 20 -10 l 14 -60 14 60Z" fill="#ffb347" ${L(6)}/></g>`;
+    out += brazoY(125, -195, 220, -170, 250, -300, C.coral, CY.piel, 46, 32) + uñas(250, -300);
+  }
+  else if (br === 'micro') {      // cap. 3: locutora de lucha libre, la taza de barro como micrófono
+    const w = Math.sin(t * 9) * 10;
+    out += brazoY(125, -195, 200, -140, 70, -255, C.coral) + (o.cuchara ? `<g transform="translate(62 -262) rotate(-25)">${P_cuchara(0, 0, 1)}</g>` : `<g transform="translate(62 -262) rotate(-25)">${P_tazaY(0, 0, .8)}</g>`) + uñas(70, -255);
+    out += `<g transform="rotate(${w} -125 -195)">` + brazoY(-125, -195, -240, -260, -250, -420, C.coral, CY.piel, 46, 32) + uñas(-250, -420) + `</g>`;
+  } else if (br === 'codos') {     // cap. 4: los codos en el mostrador, como en el mercado (brazos hacia la derecha)
+    out += brazoY(-125, -195, 60, -40, 230, -90, C.coral) + brazoY(125, -195, 260, -60, o.manoX ?? 330, o.manoY ?? -110, C.coral) + uñas(230, -90) + uñas(o.manoX ?? 330, o.manoY ?? -110);
+  } else if (br === 'cabeza') {    // cap. 4: se lleva las manos a la cabeza
+    out += brazoY(-125, -195, -230, -260, -100, -400, C.coral, CY.piel, 46, 32) + brazoY(125, -195, 230, -260, 100, -400, C.coral, CY.piel, 46, 32);
+  } else if (br === 'arbitro') {   // cap. 3: le levanta el brazo al ganador (brazo derecho muy arriba)
+    out += brazoY(-125, -195, -200, -100, -190, 10, C.coral) + uñas(-190, 10);
+    out += brazoY(125, -195, 230, -300, 250, -470, C.coral, CY.piel, 46, 32) + uñas(250, -470);
+  } else if (br === 'escondida') {   // apenada, se tapa la cara con la bolsa del mandado
+    out += brazoY(-125, -195, -200, -150, -90, -300, C.coral) + brazoY(125, -195, 200, -150, 90, -300, C.coral);
+    out += `<g transform="translate(0 -350) rotate(${Math.sin(t * 5) * 3})"><path d="M -60 -10 Q -70 -70 -20 -50 M 60 -10 Q 70 -70 20 -50" fill="none" ${L(8)}/><path d="M -120 -10 L 120 -10 L 135 230 Q 0 255 -135 230Z" fill="#f4f6fb" ${L()}/><path d="M -110 60 H 110 M -118 140 H 118" stroke="${C.azul}" stroke-width="10"/><circle cx="-40" cy="-22" r="24" fill="${C.verde}" ${L(6)}/></g>`;
+  } else if (br === 'agarrada') {  // se agarra del sillón
+    out += brazoY(-125, -195, -210, -100, -215, 10, C.coral) + brazoY(125, -195, 210, -100, 215, 10, C.coral) + uñas(-215, 10) + uñas(215, 10);
+  } else if (br === 'lata') {      // sostiene la lata azul
+    out += brazoY(-125, -195, -180, -60, -95, -80, C.coral) + brazoY(125, -195, 180, -60, 95, -80, C.coral);
+    out += P_lataAzul(0, -80, .85, o.abre || 0, o.abre || 0, t);
+  }
+  else if (br === 'taza') {       // especial: la taza de barro en la mano, a la altura del pecho
+    out += brazoY(-125, -195, -180, -60, -95, -80, C.coral) + uñas(-95, -80);
+    out += brazoY(125, -195, 210, -90, 95, -175, C.coral) + P_tazaY(95, -200, .9) + uñas(95, -175);
+  } else if (br === 'senala') {    // especial: señala hacia un lado (o.lado -1 izquierda, 1 derecha) con la taza en la otra mano
+    const ld = o.lado ?? -1;
+    out += brazoY(-ld * 125, -195, -ld * 200, -90, -ld * 95, -175, C.coral) + P_tazaY(-ld * 95, -200, .9);
+    out += brazoY(ld * 125, -195, ld * 250, -260, ld * 330, -360, C.coral, CY.piel, 46, 30) + `<path d="M ${ld * 345} -372 L ${ld * 395} -410" ${L(16, CY.piel)}/>`;
+  } else if (br === 'marco') {     // especial: hace un marco con los dedos frente a la cara
+    out += brazoY(-125, -195, -230, -200, -130, -400, C.coral, CY.piel, 46, 26) + brazoY(125, -195, 230, -180, 130, -280, C.coral, CY.piel, 46, 26);
+    out += `<path d="M -130 -400 V -470 M -130 -400 H -60" ${L(16, CY.piel)}/><path d="M 130 -280 V -210 M 130 -280 H 60" ${L(16, CY.piel)}/>`;
+  } else if (br === 'baila') {     // especial: baila con la taza en alto (o.paso: -1..1 balancea los brazos)
+    const ps = o.paso || 0;
+    out += brazoY(125, -195, 230, -300, 170 + ps * 30, -440, C.coral, CY.piel, 46, 30) + P_tazaY(170 + ps * 30, -470, .9);
+    out += brazoY(-125, -195, -240, -150 + ps * 40, -260 - ps * 20, -60 + ps * 60, C.coral) + uñas(-260 - ps * 20, -60 + ps * 60);
+  } else if (br === 'tapa') {      // cap. 5: se tapa la boca con las dos manos
+    out += brazoY(-125, -195, -215, -120, -34, -262, C.coral, CY.piel, 46, 30) + brazoY(125, -195, 215, -120, 34, -262, C.coral, CY.piel, 46, 30) + uñas(-34, -262) + uñas(34, -262);
+  } else if (br === 'celular') {   // cap. 5: ve la novela en el celular (o.manoX, o.manoY) y lo esconde con o.esconde 0..1
+    const ex = lerp(o.manoX ?? 160, -60, clamp(o.esconde || 0)), ey = lerp(o.manoY ?? -300, -40, clamp(o.esconde || 0));
+    out += brazoY(-125, -195, -200, -100, -170, 0, C.coral) + uñas(-170, 0);
+    out += P_celNovela(ex, ey - 40, .75, o.t || 0) + brazoY(125, -195, 230, -140, ex, ey, C.coral, CY.piel, 46, 30) + uñas(ex, ey);
+  } else if (br === 'muestra') {   // especial: muestra algo en la mano derecha (o.manoX, o.manoY), la izquierda en la cintura
+    out += brazoY(-125, -195, -220, -100, -140, -20, C.coral);
+    out += brazoY(125, -195, 230, -180, o.manoX ?? 250, o.manoY ?? -300, C.coral, CY.piel, 46, 30);
+  }
+  const pivote = pie ? 250 : 40;
+  return g(x, y, s, `<g transform="rotate(${o.inclina || 0} 0 ${pivote})">${out}</g>`);
+};
+
+// ---------- ABUELITA LUPE ----------
+// o: {pose:'de_pie'|'sentada', ojos:'seria'|'cerrados'|'feliz', boca, habla, brazos:'taza'|'sopla'|'control'|'abajo', reflejo: color|null, t}
+P_lupe = function (x, y, s, o = {}) {
+  const t = o.t || 0, hab = o.habla || 0, pie = o.pose !== 'sentada';
+  let out = '';
+  // falda larga y pantuflas de borrega
+  const pantufla = (px, py) => [[-30, 0], [0, -14], [30, 0], [-14, 10], [16, 10]].map(([a, b]) => `<circle cx="${px + a}" cy="${py + b}" r="26" fill="#fbf7ee" ${L(7)}/>`).join('') + `<circle cx="${px + 34}" cy="${py - 6}" r="5" fill="${C.marino}"/>`;
+  if (pie) { out += `<path d="M -140 -10 L -150 220 Q 0 240 150 220 L 140 -10Z" fill="${CY.falda}" ${L()}/>` + pantufla(-60, 246) + pantufla(60, 246); }
+  else { out += `<rect x="-150" y="-20" width="300" height="200" rx="50" fill="${CY.falda}" ${L()}/>` + pantufla(-60, 200) + pantufla(60, 200); }
+  // suéter tejido color cielo
+  out += `<path d="M -115 -190 Q -165 -90 -140 10 Q 0 30 140 10 Q 165 -90 115 -190 Q 0 -215 -115 -190Z" fill="${C.cielo}" ${L()}/>`;
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) out += `<path d="M ${-60 + j * 60 - 10} ${-130 + i * 38} l 10 12 l 10 -12" fill="none" stroke="#6f97df" stroke-width="5" stroke-linecap="round"/>`;
+  // rebozo gris sobre los hombros, con flecos
+  out += `<path d="M -135 -200 Q 0 -250 135 -200 L 150 -60 Q 120 -40 95 -60 L 70 -170 Q 0 -190 -70 -170 L -95 -60 Q -120 -40 -150 -60Z" fill="${CY.rebozo}" ${L()}/>`;
+  for (let i = 0; i < 6; i++) out += `<path d="M ${-146 + i * 10} -58 v 26 M ${98 + i * 10} -58 v 26" stroke="${CY.rebozo2}" stroke-width="5" stroke-linecap="round"/>`;
+  out += `<path d="M -120 -150 Q -100 -120 -110 -80 M 120 -150 Q 100 -120 110 -80" fill="none" stroke="${CY.rebozo2}" stroke-width="6"/>`;
+  out += `<rect x="-28" y="-240" width="56" height="50" rx="18" fill="${CY.pielY}" ${L(8)}/>`;
+  if (o.viento) for (let i = 0; i < 4; i++) { const k = (t * 2.2 + i / 4) % 1;
+    out += `<path d="M ${150 + k * 220} ${-200 + i * 50} q 40 -14 80 0" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity="${(1 - k) * .8}"/>`; }
+  // cabeza: chongo blanco (o negro en la foto de joven)
+  const jov = o.joven, canas = jov ? CY.pelo : CY.canas, canas2 = jov ? '#3a3a48' : CY.canas2;
+  let cab = '';
+  cab += `<circle cx="0" cy="-420" r="48" fill="${canas}" ${L(8)}/><path d="M -30 -430 Q 0 -400 30 -430" fill="none" stroke="${canas2}" stroke-width="6"/>`;
+  cab += `<ellipse cx="0" cy="-300" rx="102" ry="106" fill="${CY.pielA}" ${L()}/>`;
+  cab += `<path d="M -104 -300 Q -110 -390 0 -395 Q 110 -390 104 -300 Q 90 -350 40 -360 Q 0 -340 -40 -360 Q -90 -350 -104 -300Z" fill="${canas}" ${L(8)}/>`;
+  cab += `<path d="M -40 -380 Q -10 -365 20 -385 M 10 -375 Q 40 -360 70 -372" fill="none" stroke="${canas2}" stroke-width="5"/>`;
+  // arrugas, ojos chiquitos y lentes redondos
+  const tipo = o.ojos || 'seria', enc = clamp(o.encima || 0);   // encima: mira por encima de los lentes (0..1)
+  cab += `<g transform="translate(0 ${(-30 * enc).toFixed(1)})">`;
+  cab += `<path d="M -72 -340 L -24 ${-336 - 10 * enc} M 24 ${-336 - 10 * enc} L 72 -340" ${L(8, jov ? CY.pelo : '#f4f4f4')}/>`;
+  if (tipo === 'feliz') cab += `<path d="M -62 -310 Q -44 -326 -26 -310 M 26 -310 Q 44 -326 62 -310" fill="none" ${L(8)}/>`;
+  else if (tipo === 'cerrados') cab += `<path d="M -62 -312 Q -44 -302 -26 -312 M 26 -312 Q 44 -302 62 -312" fill="none" ${L(8)}/>`;
+  else { const rj = (o.reojo || 0) * 14; cab += `<path d="M -62 -312 H -26 M 26 -312 H 62" ${L(8)}/><circle cx="${-44 + rj}" cy="-308" r="6" fill="${C.marino}"/><circle cx="${44 + rj}" cy="-308" r="6" fill="${C.marino}"/>`; }
+  cab += `</g>`;
+  const ref = o.reflejo;
+  if (!jov) {
+    cab += `<g transform="translate(0 ${(22 * enc).toFixed(1)})">`;
+    [-44, 44].forEach(cx => {
+      cab += `<circle cx="${cx}" cy="-310" r="34" fill="${ref || '#ffffff'}" fill-opacity="${ref ? .75 : .15}" stroke="#5b4636" stroke-width="7"/>`;
+      if (ref) cab += `<path d="M ${cx - 20} -322 L ${cx + 8} -334 M ${cx - 16} -306 L ${cx + 18} -320" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".9"/>`;
+    });
+    cab += `<path d="M -10 -310 H 10" stroke="#5b4636" stroke-width="6"/></g>`;
+    cab += `<path d="M -70 -262 q 10 10 0 20 M 70 -262 q -10 10 0 20" fill="none" stroke="#c98f6e" stroke-width="5" stroke-linecap="round"/>`;
+  }
+  cab += `<path d="M 0 -300 Q 12 -278 -4 -270" fill="none" stroke="#c98f6e" stroke-width="8" stroke-linecap="round"/>`;
+  if (o.sonrojo) cab += `<circle cx="-56" cy="-262" r="${22 * o.sonrojo}" fill="${C.coral}" opacity=".85"/><circle cx="56" cy="-262" r="${22 * o.sonrojo}" fill="${C.coral}" opacity=".85"/>`;
+  if (o.brazos === 'sopla') cab += `<circle cx="-48" cy="-250" r="20" fill="${CY.rubor}" opacity=".7"/><circle cx="48" cy="-250" r="20" fill="${CY.rubor}" opacity=".7"/>`;
+  cab += bocaY(0, -244, hab, o.boca || (o.brazos === 'sopla' ? 'sopla' : 'neutral'), .8);
+  out += cab;
+  // brazos
+  const br = o.brazos || 'abajo';
+  if (br === 'taza') {
+    out += brazoY(-110, -175, -150, -40, -40, -60, C.cielo, CY.pielA) + brazoY(110, -175, 160, -120, 40, -225, C.cielo, CY.pielA);
+    out += P_tazaY(20, -215, 1, o.taza);
+    for (let i = 0; i < 2; i++) { const k = (t * .8 + i / 2) % 1; out += `<path d="M ${10 + i * 25} ${-270 - k * 90} q 14 -20 0 -40" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity="${(1 - k) * .8}"/>`; }
+  } else if (br === 'unaMano') {   // control en una mano y el cafecito en la otra
+    out += brazoY(110, -175, 165, -60, 75, -85, C.cielo, CY.pielA);
+    out += `<g transform="translate(75 -92) rotate(-20)">${P_control(0, 0, .42)}</g>`;
+    out += brazoY(-110, -175, -175, -100, -70, -215, C.cielo, CY.pielA) + P_tazaY(-70, -235, 1, o.taza);
+  } else if (br === 'extiende') {  // estira la mano hacia un lado sin voltear
+    out += brazoY(-110, -175, -160, -50, -50, -90, C.cielo, CY.pielA) + `<g transform="translate(-40 -95)">${P_control(0, 0, .45)}</g>`;
+    out += brazoY(110, -175, 230, -170, 330, -190, C.cielo, CY.pielA);
+  } else if (br === 'senala') {    // señala con el dedo (a la puerta de la cocina)
+    out += brazoY(-110, -175, -165, -90, -140, 0, C.cielo, CY.pielA);
+    out += brazoY(110, -175, 220, -240, 300, -300, C.cielo, CY.pielA) + `<path d="M 312 -312 L 350 -345" ${L(14, CY.pielA)}/>`;
+  } else if (br === 'toca') {      // toca con un dedo algo que está a su izquierda (la ficha sobre la tele)
+    out += brazoY(110, -175, 165, -90, 140, 0, C.cielo, CY.pielA);
+    out += brazoY(-110, -175, -230, -200, o.tocaX ?? -300, o.tocaY ?? -230, C.cielo, CY.pielA);
+  } else if (br === 'lata') {      // la lata azul en el regazo
+    out += brazoY(-110, -175, -170, -60, -90, -60, C.cielo, CY.pielA) + brazoY(110, -175, 170, -60, 90, -60, C.cielo, CY.pielA);
+    out += P_lataAzul(0, -50, .8, o.abre || 0, o.abre || 0, t);
+  } else if (br === 'trofeo') {    // carga un trofeo (foto de 1986)
+    out += brazoY(-110, -175, -150, -60, -55, -130, C.cielo, CY.pielA) + brazoY(110, -175, 150, -60, 55, -130, C.cielo, CY.pielA);
+    out += P_trofeo(0, -170, .9);
+  } else if (br === 'sopla') {
+    out += brazoY(-110, -175, -170, -120, -60, -200, C.cielo, CY.pielA) + brazoY(110, -175, 170, -120, 60, -200, C.cielo, CY.pielA);
+    out += `<g transform="translate(0 -115) rotate(-90)">${P_control(0, 0, .5)}</g>`;
+    for (let i = 0; i < 3; i++) { const k = (t * 2.5 + i / 3) % 1, a = (-150 + i * 60) * Math.PI / 180, r1 = 95 + k * 60, r2 = r1 + 45; const cy0 = -115;
+      out += `<path d="M ${Math.cos(a) * r1} ${cy0 + Math.sin(a) * r1} L ${Math.cos(a) * r2} ${cy0 + Math.sin(a) * r2}" stroke="#fff" stroke-width="10" stroke-linecap="round" opacity="${(1 - k) * .95}"/>`; }
+  } else if (br === 'control') {
+    out += brazoY(-110, -175, -160, -50, -50, -90, C.cielo, CY.pielA) + brazoY(110, -175, 160, -50, 50, -90, C.cielo, CY.pielA);
+    out += `<g transform="translate(0 -95)">${P_control(0, 0, .5)}</g>`;
+  } else if (br === 'sostiene') {  // cap. 4 de las consolas: sostiene a Chispa con las dos manos, como tableta
+    out += brazoY(-110, -175, -230, -260, o.mx1 ?? -170, o.my1 ?? -470, C.cielo, CY.pielA) + brazoY(110, -175, 230, -260, o.mx2 ?? 170, o.my2 ?? -470, C.cielo, CY.pielA);
+  } else if (br === 'truena') {    // cap. 3: se truena los dedos (manos entrelazadas, empujando hacia el frente)
+    out += brazoY(-110, -175, -150, -60, -20, -150, C.cielo, CY.pielA) + brazoY(110, -175, 150, -60, 20, -150, C.cielo, CY.pielA);
+    out += `<path d="M -40 -170 h 80 M -40 -152 h 80 M -40 -134 h 80" stroke="#c98f6e" stroke-width="6" stroke-linecap="round"/>`;
+  } else if (br === 'palmada') {   // cap. 3: taza en una mano y palmadita con la otra
+    out += brazoY(-110, -175, -175, -100, -70, -215, C.cielo, CY.pielA) + P_tazaY(-70, -235, 1, o.taza);
+    out += brazoY(110, -175, 230, -200, o.tocaX ?? 330, (o.tocaY ?? -250) + Math.abs(Math.sin(t * 7)) * 20, C.cielo, CY.pielA);
+  } else if (br === 'libro') {     // especial: sostiene la libreta (o.libro, SVG local) con las dos manos; o.dedo 0..1 lleva la mano derecha a la boca
+    const h1x = o.h1x ?? -120, h1y = o.h1y ?? -90, d = clamp(o.dedo || 0);
+    const h2x = lerp(o.h2x ?? 120, 34, d), h2y = lerp(o.h2y ?? -90, -246, d);
+    out += o.libro || '';
+    out += brazoY(-110, -175, (-110 + h1x) / 2 - 80, (-175 + h1y) / 2 + 50, h1x, h1y, C.cielo, CY.pielA);
+    out += brazoY(110, -175, (110 + h2x) / 2 + 80, (-175 + h2y) / 2 + 50, h2x, h2y, C.cielo, CY.pielA);
+  } else if (br === 'taza2') {     // cap. 3: la taza en una mano y el otro brazo abajo (camina)
+    out += brazoY(110, -175, 165, -90, 140, 0, C.cielo, CY.pielA);
+    out += brazoY(-110, -175, -175, -100, -70, -215, C.cielo, CY.pielA) + P_tazaY(-70, -235, 1, o.taza);
+  } else {
+    out += brazoY(-110, -175, -165, -90, -140, 0, C.cielo, CY.pielA) + brazoY(110, -175, 165, -90, 140, 0, C.cielo, CY.pielA);
+  }
+  return g(x, y, s, out);
+};
+
+// ---------- La sala floreada mexicana (de día, la tele solo se ve como luz) ----------
+// o: {glow: color de la luz de la tele, int, puerta: 0..1 (abre la puerta de la calle), derecha: 'vitrina'|'cocina', sinSillon}
+P_salaYona = function (o = {}) {
+  const glow = o.glow || C.azul, int = o.int ?? 1;
+  let s = `<rect width="1080" height="1920" fill="#f3d3a2"/>`;
+  for (let i = 0; i < 12; i++) s += `<path d="M ${45 + i * 90} 0 V 1280" stroke="#ebc48e" stroke-width="18"/>`;
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 7; j++) s += `<circle cx="${i * 90 + (j % 2) * 45}" cy="${120 + j * 175}" r="9" fill="#e6b47c"/>`;
+  // piso de mosaico
+  s += `<rect y="1280" width="1080" height="640" fill="#c8734f"/>`;
+  for (let i = 0; i < 8; i++) s += `<path d="M ${i * 160 - 40} 1280 L ${i * 200 - 300} 1920" stroke="#a95b3c" stroke-width="6"/>`;
+  [1380, 1520, 1700].forEach(yy => s += `<path d="M 0 ${yy} H 1080" stroke="#a95b3c" stroke-width="6"/>`);
+  s += `<rect y="1250" width="1080" height="40" fill="#8a4f33" ${L(8)}/>`;
+  // izquierda: ventana de la sala (especial "Los detalles") o la puerta de la calle
+  if (o.izquierda === 'ventana') s += P_ventanaY(o.pajaros, o.t || 0, o.noche);
+  else {
+  const ab = clamp(o.puerta || 0);
+  s += `<rect x="40" y="560" width="270" height="700" fill="#fdf4e3" ${L(12)}/>`;
+  s += `<rect x="40" y="560" width="270" height="700" fill="#b8d4ff" opacity=".8"/>`;
+  s += `<path d="M 40 560 L ${40 + 270 * (1 - ab * .8)} ${560 + 30 * ab} L ${40 + 270 * (1 - ab * .8)} ${1260 - 30 * ab} L 40 1260Z" fill="#8a5a3f" ${L(12)}/>`;
+  s += `<circle cx="${40 + 270 * (1 - ab * .8) - 30}" cy="910" r="14" fill="${C.oro}" ${L(5)}/>`;
+  }
+  // foto de la quinceañera (silueta genérica) y repisa
+  s += `<rect x="430" y="400" width="200" height="250" rx="12" fill="${C.oro}" ${L(10)}/><rect x="452" y="422" width="156" height="206" rx="6" fill="#ffe0ea"/>`;
+  s += `<circle cx="530" cy="480" r="28" fill="${CY.piel}" ${L(5)}/><path d="M 505 470 Q 530 430 555 470" fill="#3a2418"/><path d="M 530 500 L 470 628 H 590Z" fill="#ff9ec0" ${L(5)}/><path d="M 510 455 l 8 -14 12 10 12 -10 8 14Z" fill="${C.oro}"/>`;
+  // lado derecho: vitrina con figuritas o la puerta de la cocina
+  if ((o.derecha || 'vitrina') === 'vitrina') {
+    s += `<rect x="770" y="560" width="250" height="700" rx="10" fill="#7a4a30" ${L(12)}/><rect x="795" y="590" width="200" height="560" rx="6" fill="#d9ecff" opacity=".85"/>`;
+    [760, 930, 1100].forEach(yy => s += `<path d="M 795 ${yy} H 995" ${L(8)}/>`);
+    s += `<path d="M 830 760 l 20 -60 20 60Z" fill="${C.azul}" ${L(5)}/><circle cx="850" cy="690" r="14" fill="#fff" ${L(5)}/>`;
+    s += `<rect x="900" y="700" width="44" height="60" rx="18" fill="${C.coral}" ${L(5)}/><path d="M 820 930 q 30 -60 60 0Z" fill="${C.verde}" ${L(5)}/><circle cx="950" cy="905" r="24" fill="${C.amarillo}" ${L(5)}/>`;
+    s += `<path d="M 840 1100 l 0 -60 l 40 -20 l 0 80Z" fill="#ffd1c2" ${L(5)}/><ellipse cx="940" cy="1085" rx="34" ry="18" fill="#c9a6ff" ${L(5)}/>`;
+    s += `<rect x="770" y="1150" width="250" height="110" fill="#7a4a30" ${L(10)}/>`;
+  } else {
+    s += `<path d="M 740 1260 V 700 Q 740 560 880 560 Q 1020 560 1020 700 V 1260" fill="#ffe9b8" ${L(12)}/>`;
+    s += `<rect x="770" y="760" width="230" height="40" fill="#2f6bff" opacity=".35"/><rect x="800" y="660" width="60" height="70" rx="8" fill="#fff" ${L(6)}/><rect x="900" y="640" width="70" height="90" rx="8" fill="${C.coral}" ${L(6)}/>`;
+  }
+  if (o.noche) s += `<rect width="1080" height="1920" fill="#0d1f3c" opacity=".3"/>`;   // de noche: todo un poco más oscuro
+  // luz de la tele (la tele queda del lado de la cámara: solo se ve su luz)
+  s += `<radialGradient id="glY" cx=".5" cy="1"><stop offset="0" stop-color="${glow}" stop-opacity="${0.5 * int}"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient>`;
+  s += `<rect width="1080" height="1920" fill="url(#glY)"/>`;
+  if (!o.sinSillon) s += P_sillon(540, 1290, 1.12);
+  return s;
+};
+
+// Luz de la tele sobre las caras (va encima de los personajes)
+P_luzTele = (glow, int = 1) => `<radialGradient id="ltY" cx=".5" cy="1.1" r=".9"><stop offset="0" stop-color="${glow}" stop-opacity="${.38 * int}"/><stop offset=".7" stop-color="${glow}" stop-opacity="${.1 * int}"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient><rect width="1080" height="1920" fill="url(#ltY)"/>`;
+
+// La tele de espaldas en primer plano (abajo, sin pantalla visible)
+P_teleEspaldas = (x, y, s, glow) => g(x, y, s, `<rect x="-300" y="-130" width="600" height="260" rx="22" fill="#0b1426" ${L()}/><rect x="-110" y="-70" width="220" height="120" rx="12" fill="#14203a"/><path d="M -300 -130 H 300" stroke="${glow}" stroke-width="14" opacity=".9"/><path d="M -320 -100 L -300 -130 L 300 -130 L 320 -100" fill="none" stroke="${glow}" stroke-width="10" opacity=".6"/>`);
+
+// Globo de diálogo con contenido SVG
+P_globo = (x, y, w, h, inner, cola = 'abajo') => `<g><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="36" fill="#fff" ${L(9)}/>` +
+  (cola === 'abajo' ? `<path d="M ${x + w * .3} ${y + h - 4} L ${x + w * .22} ${y + h + 60} L ${x + w * .45} ${y + h - 4}" fill="#fff" ${L(9)}/><path d="M ${x + w * .3} ${y + h - 6} H ${x + w * .45}" stroke="#fff" stroke-width="12"/>` : '') + inner + `</g>`;
+
+// Flecha de direccional (lado -1 izquierda, 1 derecha)
+P_flecha = (x, y, lado, on) => `<path d="M ${x} ${y} l ${-lado * 50} -40 v 24 h ${-lado * 50} v 32 h ${lado * 50} v 24Z" transform="translate(${lado * 50} 0)" fill="${on ? '#ff9f1c' : '#e8e8e8'}" ${L(7)}/>`;
+
+// Líneas de drama (rayas que salen del centro)
+P_rayas = (cx, cy, col, n = 18, r1 = 380, r2 = 1400, rot = 0) => {
+  let s = '';
+  for (let i = 0; i < n; i++) {
+    const a1 = (i / n) * Math.PI * 2 + rot, a2 = a1 + Math.PI / n * .55;
+    s += `<path d="M ${cx + Math.cos(a1) * r1} ${cy + Math.sin(a1) * r1} L ${cx + Math.cos(a1) * r2} ${cy + Math.sin(a1) * r2} L ${cx + Math.cos(a2) * r2} ${cy + Math.sin(a2) * r2} L ${cx + Math.cos(a2) * r1} ${cy + Math.sin(a2) * r1}Z" fill="${col}"/>`;
+  }
+  return s;
+};
+
+// Luces de la tele (solo colores, nunca el juego) y la tele de espaldas abajo
+const LUCES_Y = ['#2f6bff', '#ff8a6b', '#3ddc84', '#c9a6ff'];
+const luzY = (u, vel = 1.2) => LUCES_Y[Math.floor(u * vel) % LUCES_Y.length];
+const tvY = glow => P_teleEspaldas(540, 1800, 1.25, glow);
+
+
+// ===================== Capítulo 2: "Mi abuelita, la reina de las maquinitas" (20 nov 2026) =====================
+// Objetos nuevos, todos inventados: lata azul lisa (sin letras ni diseño de ninguna marca), listón de primer lugar,
+// trofeo, foto instantánea con la abuelita joven y una maquinita vista de lado (sin pantalla visible ni nombre),
+// taza de barro, torre de trastes y la cocina. La ficha dorada (P_ficha) está en personajes.js.
+
+// Taza: de barro café (tipo 'barro', por omisión en el cap. 2) o coral (cap. 1)
+P_tazaY = (x, y, s, tipo = 'barro') => {
+  const c1 = tipo === 'coral' ? C.coral : '#a0522d', c2 = tipo === 'coral' ? '#ffd1c2' : '#c97a4a';
+  return g(x, y, s, `<path d="M -36 -40 L 36 -40 L 30 36 Q 0 48 -30 36Z" fill="${c1}" ${L(8)}/><path d="M 34 -20 q 30 0 30 20 q 0 20 -32 20" fill="none" ${L(8)}/><path d="M -34 -22 H 34" stroke="${c2}" stroke-width="8"/>`);
+};
+
+// Lata azul de galletas, lisa: cilindro bajo con tapa más oscura y franja de olitas blancas (abre 0..1, brillo dorado 0..1)
+P_lataAzul = (x, y, s, abre = 0, brillo = 0, t = 0) => {
+  let o = '';
+  if (brillo) o += `<radialGradient id="brL${Math.round(x)}" cx=".5" cy="1"><stop offset="0" stop-color="${C.oro}" stop-opacity="${.95 * brillo}"/><stop offset="1" stop-color="${C.oro}" stop-opacity="0"/></radialGradient>` +
+    `<path d="M -110 -60 L -230 -420 L 230 -420 L 110 -60Z" fill="url(#brL${Math.round(x)})"/>`;
+  o += `<path d="M -120 -60 V 70 Q 0 110 120 70 V -60" fill="${C.azul}" ${L(8)}/>`;
+  let ola = 'M -120 10';
+  for (let i = 0; i < 8; i++) ola += ` q 15 -14 30 0`;
+  o += `<path d="${ola}" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round"/>`;
+  o += `<ellipse cx="0" cy="-60" rx="120" ry="34" fill="${abre > .05 ? '#0d1f3c' : C.marino2}" ${L(8)}/>`;
+  if (abre > .05) o += `<ellipse cx="0" cy="-60" rx="100" ry="24" fill="${C.oro}" opacity="${.6 + .3 * Math.sin(t * 8)}"/>`;
+  o += `<g transform="rotate(${-110 * abre} -120 -60)"><ellipse cx="0" cy="-66" rx="126" ry="36" fill="${C.marino2}" ${L(8)}/><ellipse cx="0" cy="-72" rx="96" ry="22" fill="#24406f"/></g>`;
+  return g(x, y, s, o);
+};
+
+// Listón de primer lugar: roseta coral con dos colas y círculo blanco "1er LUGAR"
+P_liston = (x, y, s, rot = 0) => {
+  let p = '';
+  for (let i = 0; i < 12; i++) p += `<circle cx="${Math.cos(i * Math.PI / 6) * 62}" cy="${Math.sin(i * Math.PI / 6) * 62}" r="30" fill="${C.coral}" ${L(6)}/>`;
+  return g(x, y, s, `<g transform="rotate(${rot})"><path d="M -40 40 L -70 190 L -40 170 L -15 200 L 0 50Z M 40 40 L 70 190 L 40 170 L 15 200 L 0 50Z" fill="${C.franja}" ${L(7)}/>${p}` +
+    `<circle r="62" fill="#fff" ${L(7)}/><text y="-6" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="40" fill="${C.marino}">1er</text>` +
+    `<text y="34" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="27" fill="${C.marino}">LUGAR</text></g>`);
+};
+
+// Trofeo de copa
+P_trofeo = (x, y, s) => g(x, y, s, `<path d="M -70 -110 H 70 Q 70 -10 0 10 Q -70 -10 -70 -110Z" fill="${C.oro}" ${L(8)}/>` +
+  `<path d="M -70 -90 Q -120 -90 -110 -50 Q -100 -20 -55 -30 M 70 -90 Q 120 -90 110 -50 Q 100 -20 55 -30" fill="none" ${L(8)}/>` +
+  `<rect x="-14" y="8" width="28" height="40" fill="${C.oro}" ${L(7)}/><rect x="-55" y="45" width="110" height="30" rx="6" fill="#8e3b25" ${L(7)}/><path d="M -40 -95 L -30 -40" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".7"/>`);
+
+// Maquinita vista de lado: mueble alto y angosto con lucecitas en el borde y palanca de bolita roja (sin pantalla ni nombre)
+P_maquinita = (x, y, s, t = 0) => {
+  let luces = '';
+  for (let i = 0; i < 8; i++) luces += `<circle cx="66" cy="${-330 + i * 44}" r="9" fill="${['#ff4d5e', '#ffe600', '#3ddc84', '#2f6bff'][(i + Math.floor(t * 6)) % 4]}"/>`;
+  return g(x, y, s, `<path d="M -70 -380 L 60 -380 L 80 -330 L 60 -60 L 130 -40 L 130 0 L 60 10 L 60 300 L -70 300Z" fill="${C.marino2}" ${L(9)}/>` +
+    `<path d="M -50 -350 V 280" stroke="#24406f" stroke-width="14"/>${luces}` +
+    `<path d="M 105 -42 L 110 -100" ${L(8)}/><circle cx="111" cy="-110" r="20" fill="${C.rojo}" ${L(6)}/>`);
+};
+
+// Foto instantánea: frente (sepia, la abuelita joven con trofeo junto a la maquinita) o reverso (letra manuscrita azul).
+// voltea 0..1 (a la mitad cambia de cara)
+P_foto = (x, y, s, voltea = 0, rot = 0, t = 0) => {
+  const sx = Math.abs(Math.cos(voltea * Math.PI)), reverso = voltea > .5;
+  let o = `<rect x="-200" y="-230" width="400" height="480" rx="10" fill="#fbf8f0" ${L(8)}/>`;
+  if (!reverso) {
+    o += `<filter id="sepiaF"><feColorMatrix type="matrix" values="0.393 0.769 0.189 0 0 0.349 0.686 0.168 0 0 0.272 0.534 0.131 0 0 0 0 0 1 0"/></filter>`;
+    o += `<clipPath id="fotoC"><rect x="-170" y="-200" width="340" height="340"/></clipPath>`;
+    o += `<g clip-path="url(#fotoC)" filter="url(#sepiaF)"><rect x="-170" y="-200" width="340" height="340" fill="#e8d3b0"/><rect x="-170" y="60" width="340" height="80" fill="#b08a5a"/>` +
+      P_maquinita(-95, 20, .5, 0) + P_lupe(55, 30, .5, { joven: true, brazos: 'trofeo', ojos: 'feliz', boca: 'sonrisa' }) + `</g>`;
+    o += `<rect x="-170" y="-200" width="340" height="340" fill="none" stroke="#b08a5a" stroke-width="4"/>`;
+    o += `<text x="0" y="205" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="30" fill="#6f2c1b">Campeona · 1986</text>`;
+  } else {
+    o += `<g><g font-family="Inter" font-style="italic" font-weight="600" font-size="38" fill="#2f4fb0" transform="rotate(-4)">` +
+      ['Le gané a Beto', '33 veces.', 'A la 34', 'le dije que sí.'].map((l, i) => `<text x="-160" y="${-120 + i * 70}">${l}</text>`).join('') +
+      `</g><path d="M -150 170 q 40 -30 80 0 t 80 0" fill="none" stroke="#2f4fb0" stroke-width="5"/></g>`;
+  }
+  return g(x, y, s, `<g transform="rotate(${rot}) scale(${Math.max(.02, sx).toFixed(3)} 1)">${o}</g>`);
+};
+
+// Torre de trastes chueca que crece por etapas (n = cuántos trastes, k = rebote del último 0..1)
+P_torreTrastes = (x, y, s, n, k = 1) => {
+  let o = '', yy = 0;
+  for (let i = 0; i < n; i++) {
+    const tipo = i % 5 === 3 ? 'olla' : i % 3 === 2 ? 'vaso' : 'plato', dx = ((i * 37) % 30) - 15, ult = i === n - 1;
+    const caida = ult ? (1 - k) * -260 : 0;
+    if (tipo === 'plato') { o += `<g transform="translate(${dx} ${yy - 14 + caida})"><ellipse rx="110" ry="22" fill="#fff" ${L(6)}/><ellipse rx="80" ry="12" fill="none" stroke="${C.azul}" stroke-width="6"/></g>`; yy -= 28; }
+    else if (tipo === 'vaso') { o += `<g transform="translate(${dx} ${yy - 45 + caida})"><path d="M -40 -45 L 40 -45 L 32 45 L -32 45Z" fill="${C.cielo}" fill-opacity=".6" ${L(6)}/><path d="M -26 -30 V 30" stroke="#fff" stroke-width="6" opacity=".7"/></g>`; yy -= 90; }
+    else { o += `<g transform="translate(${dx} ${yy - 50 + caida})"><rect x="-95" y="-45" width="190" height="95" rx="18" fill="${C.coral}" ${L(7)}/><path d="M -95 -20 h -30 M 95 -20 h 30" ${L(12)}/><ellipse cy="-45" rx="95" ry="16" fill="${C.franja}" ${L(6)}/></g>`; yy -= 100; }
+  }
+  return g(x, y, s, o);
+};
+
+// La cocina mexicana (lugar nuevo del cap. 2): azulejo blanco con cenefa de talavera, ventana con luz de mañana,
+// alacena con jarro de barro, barra de mosaico con tarja y llave de cuello de ganso. Sin marcas: el jabón es una barra lisa.
+P_cocinaYona = (o = {}) => {
+  const t = o.t || 0;
+  let s = `<rect width="1080" height="1920" fill="${C.blanco}"/>`;
+  for (let i = 0; i <= 12; i++) s += `<path d="M ${i * 90} 0 V 1150" stroke="#dfe3ea" stroke-width="4"/>`;
+  for (let j = 0; j <= 13; j++) s += `<path d="M 0 ${j * 90} H 1080" stroke="#dfe3ea" stroke-width="4"/>`;
+  // cenefa de talavera
+  for (let i = 0; i < 12; i++) {
+    const cx = 45 + i * 90;
+    s += `<rect x="${cx - 45}" y="800" width="90" height="90" fill="${C.azul}" stroke="${C.marino}" stroke-width="4"/>` +
+      [0, 90, 180, 270].map(a => `<ellipse cx="${cx}" cy="827" rx="11" ry="20" fill="${C.coral}" transform="rotate(${a} ${cx} 845)"/>`).join('') + `<circle cx="${cx}" cy="845" r="9" fill="${C.amarillo}"/>`;
+  }
+  // ventana con cortina de cuadritos y luz de mañana
+  s += `<rect x="70" y="300" width="300" height="330" rx="12" fill="#ffb066" ${L(12)}/><circle cx="270" cy="520" r="60" fill="#ffe08a"/><path d="M 220 300 V 630 M 70 470 H 370" ${L(9)}/>`;
+  s += `<pattern id="cortC" width="40" height="40" patternUnits="userSpaceOnUse"><rect width="40" height="40" fill="#fff"/><rect width="20" height="20" fill="${C.coral}"/><rect x="20" y="20" width="20" height="20" fill="${C.coral}"/></pattern>`;
+  s += `<path d="M 50 290 H 390 V 380 Q 300 420 220 380 Q 140 420 50 380Z" fill="url(#cortC)" ${L(8)}/>`;
+  s += `<radialGradient id="mañana" cx=".1" cy=".25"><stop offset="0" stop-color="#ffb066" stop-opacity=".35"/><stop offset="1" stop-color="#ffb066" stop-opacity="0"/></radialGradient><rect width="1080" height="1920" fill="url(#mañana)"/>`;
+  // alacena de madera y jarro de barro colgado
+  s += `<rect x="600" y="230" width="420" height="400" rx="12" fill="${CY.cafe}" ${L(12)}/><path d="M 810 240 V 620" ${L(8)}/>`;
+  s += `<rect x="625" y="260" width="165" height="340" rx="8" fill="#a24a30"/><rect x="830" y="260" width="165" height="340" rx="8" fill="#a24a30"/><circle cx="790" cy="440" r="14" fill="${C.oro}" ${L(5)}/><circle cx="830" cy="440" r="14" fill="${C.oro}" ${L(5)}/>`;
+  s += `<circle cx="530" cy="430" r="7" fill="${C.marino}"/><path d="M 530 430 L 505 470 M 530 430 L 555 470" stroke="${C.marino}" stroke-width="4"/>` +
+    `<path d="M 490 470 Q 470 560 530 570 Q 590 560 570 470Z" fill="#b5653d" ${L(7)}/><path d="M 570 490 q 30 10 10 50" fill="none" ${L(7)}/><path d="M 495 500 H 565" stroke="#e0a070" stroke-width="7"/>`;
+  // barra de mosaico con la tarja y la llave
+  s += `<rect x="0" y="1060" width="1080" height="250" fill="#eae4d8" ${L(10)}/>`;
+  for (let i = 0; i < 18; i++) s += `<path d="M ${i * 60} 1060 V 1310" stroke="#cfc6b4" stroke-width="4"/>`;
+  s += `<path d="M 0 1180 H 1080" stroke="#cfc6b4" stroke-width="4"/><rect x="0" y="1040" width="1080" height="34" fill="#cfc6b4" ${L(8)}/>`;
+  s += `<rect x="330" y="1050" width="420" height="60" rx="14" fill="${C.gris}" ${L(8)}/><rect x="355" y="1060" width="370" height="34" rx="10" fill="#b8c6e6"/>`;
+  s += `<path d="M 540 1050 V 940 Q 540 880 600 880 Q 650 880 650 930 V 950" fill="none" stroke="${C.marino}" stroke-width="30" stroke-linecap="round"/><path d="M 540 1050 V 940 Q 540 880 600 880 Q 650 880 650 930 V 950" fill="none" stroke="#cdd6e6" stroke-width="16" stroke-linecap="round"/>`;
+  if (o.agua) s += `<path d="M 650 958 Q ${652 + Math.sin(t * 30) * 4} 1010 650 1070" stroke="${C.cielo}" stroke-width="16" stroke-linecap="round" opacity=".9"/>`;
+  s += `<rect x="760" y="1010" width="70" height="40" rx="14" fill="${C.cielo}" ${L(6)}/>`;   // barra de jabón lisa
+  // piso de mosaico
+  s += `<rect y="1310" width="1080" height="610" fill="#fff"/>`;
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 7; j++) if ((i + j) % 2 === 0) s += `<rect x="${i * 90}" y="${1310 + j * 90}" width="90" height="90" fill="#1a3460" opacity=".85"/>`;
+  s += `<path d="M 0 1310 H 1080" ${L(10)}/>`;
+  return s;
+};
+
+
+// ===================== Capítulos 3 y 4 de "El Primo Yona" (21 nov 2026) =====================
+// Objetos nuevos, todos inventados y sin marcas: la olla exprés (cap. 3) y la tienda de barrio (cap. 4).
+
+// Olla exprés de aluminio, sin marca ni letras. Origen: centro de la base. o: {gira: grados de la válvula, silba: 0..1
+// (vapor y temblor), flama: 0..1, t}
+P_ollaExpres = (x, y, s, o = {}) => {
+  const t = o.t || 0, si = o.silba || 0, fl = o.flama ?? 1, tb = si ? Math.sin(t * 60) * 3 * si : 0;
+  let out = '';
+  // parrilla de la estufa y flamitas azules
+  out += `<rect x="-200" y="34" width="400" height="34" rx="8" fill="${C.negro}" ${L(8)}/><path d="M -150 34 V 0 M 0 34 V 0 M 150 34 V 0" ${L(10, '#3a3f52')}/>`;
+  if (fl > .02) for (let i = 0; i < 3; i++) { const fx = -90 + i * 90, h = (38 + 10 * Math.sin(t * 18 + i * 2)) * fl;
+    out += `<path d="M ${fx - 24} 30 Q ${fx - 22} ${30 - h * .6} ${fx} ${30 - h} Q ${fx + 22} ${30 - h * .6} ${fx + 24} 30Z" fill="${C.azul}"/><path d="M ${fx - 11} 30 Q ${fx} ${30 - h * .7} ${fx + 11} 30Z" fill="${C.cielo}"/>`; }
+  let cuerpo = '';
+  cuerpo += `<rect x="-155" y="-230" width="310" height="232" rx="26" fill="#8b93a6" ${L()}/>`;
+  cuerpo += `<rect x="-126" y="-212" width="30" height="196" rx="15" fill="${C.gris}" opacity=".9"/>`;
+  cuerpo += `<rect x="-215" y="-248" width="70" height="30" rx="14" fill="${C.negro}" ${L(7)}/>`;
+  cuerpo += `<rect x="150" y="-262" width="190" height="36" rx="18" fill="${C.negro}" ${L(7)}/>`;
+  cuerpo += `<path d="M -172 -226 Q 0 -310 172 -226Z" fill="#8b93a6" ${L()}/><path d="M -110 -248 Q -40 -278 20 -282" fill="none" stroke="${C.gris}" stroke-width="10" stroke-linecap="round"/>`;
+  cuerpo += `<rect x="-16" y="-300" width="32" height="30" rx="6" fill="#6b7387" ${L(6)}/>`;
+  cuerpo += `<g transform="translate(0 -312) rotate(${(o.gira || 0).toFixed(1)})"><circle r="27" fill="${C.rojo}" ${L(7)}/><rect x="-6" y="-27" width="12" height="20" rx="4" fill="#b81e30"/></g>`;
+  out += `<g transform="translate(${tb.toFixed(1)} 0)">${cuerpo}</g>`;
+  // vapor: tres rizos que suben y se desvanecen
+  if (si > .02) for (let i = 0; i < 3; i++) { const k = (t * 1.6 + i / 3) % 1, xx = (i - 1) * 26 + Math.sin(t * 5 + i) * 10, yy = -350 - k * 230;
+    out += `<path d="M ${xx} ${yy} q 26 -28 0 -56 q -26 -28 0 -56" fill="none" stroke="${C.blanco}" stroke-width="${16 - k * 6}" stroke-linecap="round" opacity="${((1 - k) * .9 * si).toFixed(2)}"/>`; }
+  return g(x, y, s, out);
+};
+
+// Cronómetro de números grandes (segundos)
+P_crono = (x, y, seg, col = '#ffe600') => {
+  const m = Math.floor(seg / 60), ss = String(Math.floor(seg % 60)).padStart(2, '0');
+  return `<g transform="translate(${x} ${y})"><rect x="-210" y="-82" width="420" height="150" rx="30" fill="${C.marino}" stroke="${col}" stroke-width="8"/>` +
+    `<circle cx="-160" cy="-6" r="22" fill="none" stroke="${col}" stroke-width="7"/><path d="M -160 -6 L -160 -22" stroke="${col}" stroke-width="6" stroke-linecap="round"/>` +
+    `<text x="30" y="34" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="112" fill="${col}">${m}:${ss}</text></g>`;
+};
+
+// Luces de arena de lucha (conos de colores que barren el cuarto)
+P_lucesArena = (t, int = 1) => ['#ff4d5e', '#ffe600', '#2f6bff', '#3ddc84'].map((col, i) => {
+  const a = Math.sin(t * 1.4 + i * 1.6) * 28, x0 = 140 + i * 270;
+  return `<path d="M ${x0} -40 L ${x0 - 230} 1900 L ${x0 + 230} 1900Z" fill="${col}" opacity="${(.16 * int).toFixed(2)}" transform="rotate(${a.toFixed(1)} ${x0} -40)"/>`;
+}).join('');
+
+// Foco de luz sobre un personaje (oscurece lo demás)
+P_foco = (cx, cy, r, op = .6) => `<radialGradient id="focoG${Math.round(cx)}" cx="${cx / 1080}" cy="${cy / 1920}" r="${r / 1080}" gradientUnits="objectBoundingBox"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="${op}"/></radialGradient>` +
+  `<rect width="1080" height="1920" fill="url(#focoG${Math.round(cx)})"/>`;
+
+// Destellos (estrellitas blancas) alrededor de un punto
+P_destellos = (cx, cy, r, t) => Array.from({ length: 6 }, (_, i) => {
+  const a = i / 6 * Math.PI * 2 + t * .8, k = .6 + .4 * Math.sin(t * 7 + i * 2), x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r * 1.2;
+  return `<path d="M ${x} ${y - 30 * k} L ${x + 8 * k} ${y - 8 * k} L ${x + 30 * k} ${y} L ${x + 8 * k} ${y + 8 * k} L ${x} ${y + 30 * k} L ${x - 8 * k} ${y + 8 * k} L ${x - 30 * k} ${y} L ${x - 8 * k} ${y - 8 * k}Z" fill="#fff" opacity="${k.toFixed(2)}"/>`;
+}).join('');
+
+// "¡CRAC!" en letras de caricatura
+P_crac = (x, y, k, rot = -8) => k <= 0 || k >= 1 ? '' : `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${E.back(k / .3).toFixed(3)})" opacity="${(1 - clamp((k - .6) / .4)).toFixed(2)}"><text text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="84" fill="${C.amarillo}" stroke="${C.marino}" stroke-width="10" paint-order="stroke">¡CRAC!</text></g>`;
+
+// Bolsa del mandado (plástico blanco con franjas azules), por partes para meter algo adentro: 'atras' | 'frente' | 'todo'
+P_bolsa = (x, y, s, parte = 'todo', abre = 0) => {
+  const atras = `<path d="M -60 0 Q -70 -70 -20 -50 M 60 0 Q 70 -70 20 -50" fill="none" ${L(9)}/><path d="M -110 0 L 110 0 L ${110 + abre * 40} -20 L ${-110 - abre * 40} -20Z" fill="#dde3ef" ${L(8)}/>`;
+  const frente = `<path d="M -110 0 L 110 0 L 128 250 Q 0 280 -128 250Z" fill="#f4f6fb" ${L()}/><path d="M -116 80 H 116 M -122 165 H 122" stroke="${C.azul}" stroke-width="12"/>` +
+    `<path d="M -60 40 Q -40 120 -70 220 M 50 30 Q 70 140 40 230" fill="none" stroke="#c9d2e3" stroke-width="5"/>`;
+  return g(x, y, s, parte === 'atras' ? atras : parte === 'frente' ? frente : atras + frente);
+};
+
+// Estuche liso (sin portada, sin letras y sin arte), cerrado o abierto como libro (abre 0..1, brillo 0..1).
+// Adentro solo hay una tarjetita blanca con rayitas grises: el "código" (sin texto legible).
+P_codigo = (x, y, s, rot = 0) => g(x, y, s, `<g transform="rotate(${rot})"><rect x="-70" y="-45" width="140" height="90" rx="10" fill="#fff" ${L(6)}/>` +
+  [-20, 0, 20].map(yy => `<path d="M -48 ${yy} H 48" stroke="#9aa3b5" stroke-width="8" stroke-dasharray="14 7"/>`).join('') + `</g>`);
+P_estuche = (x, y, s, abre = 0, brillo = 0, col = C.marino, rot = 0) => {
+  let o = '';
+  if (brillo > .02) o += `<radialGradient id="brE${Math.round(x)}"><stop offset="0" stop-color="${C.oro}" stop-opacity="${.9 * brillo}"/><stop offset="1" stop-color="${C.oro}" stop-opacity="0"/></radialGradient><circle r="320" fill="url(#brE${Math.round(x)})"/>`;
+  if (abre < .05) o += `<rect x="-80" y="-110" width="160" height="220" rx="12" fill="${col}" ${L(8)}/><rect x="-62" y="-92" width="124" height="184" rx="6" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="5"/>`;
+  else {
+    const w = 160 * abre;
+    o += `<rect x="-80" y="-110" width="160" height="220" rx="12" fill="#1a3460" ${L(8)}/><rect x="-70" y="-100" width="140" height="200" rx="8" fill="#24406f"/>` + P_codigo(0, 0, .85);
+    o += `<rect x="${-80 - w}" y="-110" width="${w}" height="220" rx="12" fill="${col}" ${L(8)}/>`;
+  }
+  return g(x, y, s, `<g transform="rotate(${rot})">${o}</g>`);
+};
+
+// La tienda de barrio (genérica: sin nombre, sin letreros de marcas, sin logos ni colores de cadena).
+// o: {vista: 'entrada' | 'mostrador', puerta: 0..1} — el mostrador se dibuja aparte (P_mostradorY) para que tape las manos.
+P_tiendaYona = (o = {}) => {
+  const vista = o.vista || 'mostrador';
+  let s = `<rect width="1080" height="1920" fill="${C.cielo}"/><rect y="880" width="1080" height="60" fill="${C.coral}"/><path d="M 0 880 H 1080 M 0 940 H 1080" ${L(6)}/>`;
+  s += `<rect y="1280" width="1080" height="640" fill="#fff"/>`;
+  for (let i = 0; i < 9; i++) for (let j = 0; j < 6; j++) if ((i + j) % 2 === 0) s += `<rect x="${i * 120}" y="${1280 + j * 120}" width="120" height="120" fill="#1a3460" opacity=".85"/>`;
+  s += `<path d="M 0 1280 H 1080" ${L(10)}/>`;
+  const repisas = (x0, w) => {
+    let r = '';
+    [640, 900].forEach((yy, k) => {
+      r += `<rect x="${x0}" y="${yy}" width="${w}" height="26" fill="${CY.cafe}" ${L(8)}/>`;
+      const cols = [C.marino, C.azul, C.coral, C.marino, C.azul, C.coral];
+      for (let i = 0; i < Math.floor((w - 20) / 62); i++) {
+        const ex = x0 + 18 + i * 62;
+        r += `<rect x="${ex}" y="${yy - 160}" width="48" height="160" rx="6" fill="${cols[(i + k * 2) % 6]}" ${L(6)}/><rect x="${ex + 8}" y="${yy - 40}" width="32" height="18" rx="4" fill="${C.coral}" ${L(3)}/>`;
+      }
+    });
+    return r;
+  };
+  if (vista === 'entrada') {
+    const ab = clamp(o.puerta || 0);
+    s += `<rect x="300" y="420" width="420" height="860" fill="#dff0ff" ${L(12)}/><rect x="300" y="420" width="420" height="860" fill="#ffe9b8" opacity=".5"/>`;
+    s += `<g transform="translate(300 0) scale(${(1 - ab * .8).toFixed(3)} 1)"><rect x="0" y="420" width="420" height="860" fill="#b8d4ff" opacity=".8" ${L(14, '#fff')}/><rect x="0" y="420" width="420" height="860" fill="none" ${L(6)}/>` +
+      `<rect x="120" y="560" width="190" height="90" rx="6" fill="#e8c99a" ${L(5)}/><text x="215" y="620" text-anchor="middle" font-family="Inter" font-weight="800" font-size="34" fill="${C.marino}">ABIERTO</text></g>`;
+    s += `<path d="M 510 420 V 380" ${L(5)}/><path d="M 488 380 Q 510 350 532 380Z" fill="${C.oro}" ${L(5)}/>`;
+    s += repisas(760, 300);
+  } else {
+    s += repisas(30, 420);
+    // torre chueca de cajas de cartón detrás del mostrador (tapa la cara de la vendedora)
+    [[620, 860, 4], [650, 720, -3], [610, 580, 5], [660, 450, -2]].forEach(([bx, by, r]) => s +=
+      `<g transform="rotate(${r} ${bx + 140} ${by + 70})"><rect x="${bx}" y="${by}" width="280" height="140" rx="6" fill="#c9a36b" ${L(8)}/><path d="M ${bx + 120} ${by} V ${by + 140} M ${bx + 160} ${by} V ${by + 140}" stroke="${C.coral}" stroke-width="12"/></g>`);
+  }
+  return s;
+};
+P_mostradorY = () => `<rect x="540" y="1020" width="560" height="40" rx="8" fill="${C.gris}" ${L(8)}/><rect x="560" y="1060" width="540" height="240" fill="${C.azul}" ${L(8)}/>` +
+  `<rect x="880" y="900" width="150" height="120" rx="10" fill="#8b93a6" ${L(8)}/><rect x="900" y="920" width="110" height="40" rx="6" fill="#2a3348"/>` +
+  [0, 1, 2].map(i => `<rect x="${902 + i * 38}" y="${972 + 0}" width="28" height="18" rx="4" fill="#fff" ${L(3)}/><rect x="${902 + i * 38}" y="${995}" width="28" height="18" rx="4" fill="#fff" ${L(3)}/>`).join('') +
+  `<path d="M 610 1020 Q 610 960 660 960 Q 710 960 710 1020Z" fill="${C.oro}" ${L(6)}/><circle cx="660" cy="950" r="10" fill="${C.oro}" ${L(5)}/>`;
+// Monedas sencillas (círculos plateados y dorados, sin diseño de ninguna moneda real)
+P_moneda = (x, y, s, dorada = false) => g(x, y, s, `<ellipse rx="34" ry="14" fill="${dorada ? C.oro : '#c9d2e3'}" ${L(5)}/><ellipse rx="22" ry="7" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="4"/>`);
+
+// ===================== Episodio especial de "El Primo Yona": "La abuelita encontró los detalles" (22 nov 2026) =====================
+// Objeto nuevo: la libreta de la abuelita (tela tejida azul cielo, lomo café y separador de estambre coral). Por dentro
+// solo lleva letras a mano: nada de mapa, arte del juego ni logos. También: la ventana de la sala (con pájaros genéricos
+// en fila), el celular de la tía (rectángulo liso que solo muestra la barra) y la tarjeta de dato con fuente.
+
+// Ventana de la sala (lado izquierdo, en lugar de la puerta): marco de madera, cielo, cortinas coral y pájaros.
+// pj: progreso (0..1) de una o varias filas de tres pájaros que cruzan la ventana; noche: cielo de luna.
+P_ventanaY = (pj, t = 0, noche = false) => {
+  let s = `<path d="M 30 680 Q 95 900 64 1130 L 22 1130 L 22 680Z" fill="${C.coral}" ${L(8)}/>`;
+  s += `<rect x="50" y="700" width="290" height="410" rx="10" fill="#8a5a3f" ${L(12)}/>`;
+  s += `<linearGradient id="cieloV" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${noche ? '#5a7cc0' : '#8fc4ff'}"/><stop offset="1" stop-color="${noche ? '#a3bdf0' : '#d9ecff'}"/></linearGradient>`;
+  s += `<rect x="72" y="722" width="246" height="366" fill="url(#cieloV)"/>`;
+  if (noche) {
+    s += `<circle cx="268" cy="778" r="28" fill="#fff6e0"/><circle cx="256" cy="770" r="7" fill="#efe2c0"/>`;
+    [[110, 760], [170, 800], [130, 1030], [290, 990], [230, 1050]].forEach(([a, b]) => s += `<circle cx="${a}" cy="${b}" r="4" fill="#fff"/>`);
+  }
+  s += `<clipPath id="clipV"><rect x="72" y="722" width="246" height="366"/></clipPath><g clip-path="url(#clipV)">`;
+  [].concat(pj ?? []).forEach(k => { if (k > 0 && k < 1) s += P_pajarosY(lerp(-150, 330, k), 880, 1, t); });
+  s += `</g><path d="M 195 722 V 1088 M 72 905 H 318" stroke="#8a5a3f" stroke-width="12"/>`;
+  s += `<rect x="36" y="1100" width="318" height="28" rx="6" fill="#7a4a30" ${L(8)}/>`;
+  s += `<path d="M 360 680 Q 295 900 326 1130 L 368 1130 L 368 680Z" fill="${C.coral}" ${L(8)}/><rect x="14" y="664" width="362" height="22" rx="10" fill="#7a4a30" ${L(6)}/>`;
+  return s;
+};
+
+// Tres pájaros genéricos (dos rayitas en "v", marino), en fila perfecta. x = el de atrás.
+P_pajarosY = (x, y, s = 1, t = 0) => g(x, y, s, [0, 1, 2].map(i => {
+  const h = 12 + 9 * Math.sin(t * 16 + i * .01);   // aletean igualitos: por eso se ven "formaditos"
+  return `<path d="M ${i * 72 - 24} 0 Q ${i * 72 - 12} ${-h} ${i * 72} 2 Q ${i * 72 + 12} ${-h} ${i * 72 + 24} 0" fill="none" stroke="${C.marino}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>`;
+}).join(''));
+
+// Una hoja de la libreta (crema con renglones azul claro) en [x0, x0 + 300] × [-200, 200].
+// cont: arreglo de renglones escritos a mano, o 'puntos' (las seis bolitas a lápiz con el nombre de cada lugar).
+P_paginaLupe = (x0, cont) => {
+  let s = `<rect x="${x0}" y="-200" width="300" height="400" rx="10" fill="#fff6e0" ${L(6)}/>`;
+  for (let i = 0; i < 7; i++) s += `<path d="M ${x0 + 18} ${-146 + i * 52} H ${x0 + 282}" stroke="#dbe5ff" stroke-width="4"/>`;
+  const mano = (x, y, t, sz = 50) => `<text x="${x}" y="${y}" font-family="Caveat" font-weight="700" font-size="${sz}" fill="${C.marino}">${t}</text>`;
+  if (cont === 'puntos') {
+    const n = ['Vice City', 'Leonida Keys', 'Grassrivers', 'Port Gellhorn', 'Ambrosia', 'Mount Kalaga'];
+    const pts = n.map((_, i) => [x0 + (i % 2 ? 62 : 38), -104 + i * 52]);
+    s += mano(x0 + 24, -154, '6 lugares', 44);
+    s += `<path d="M ${pts.map(p => p.join(' ')).join(' L ')}" fill="none" stroke="#6b7387" stroke-width="4" stroke-linecap="round"/>`;
+    pts.forEach(([px, py], i) => s += `<circle cx="${px}" cy="${py}" r="11" fill="#fff6e0" stroke="#6b7387" stroke-width="5"/>` + mano(px + 24, py + 11, n[i], 33));
+  } else if (cont) cont.forEach((t, i) => s += mano(x0 + 24, -100 + i * 52, t, 50));
+  return s;
+};
+
+// La libreta de la abuelita. Origen: el centro (cerrada) o el lomo (abierta). Tamaño: 300 × 400 cerrada (3:4).
+// o: {abre 0..1 (la pasta gira en Y), izq, der: contenido de las hojas; hoja 0..1 + izq0, der0: pasa una hoja de der0 a izq;
+//     gira 0..1: Yona le da la vuelta (atrás lisa → portada con la etiqueta); mueve: cuánto se mece el separador; t}
+P_libretaLupe = (x, y, s, o = {}) => {
+  const t = o.t || 0, ab = clamp(o.abre || 0), sw = Math.sin(t * 3.4) * 12 * (o.mueve ?? 1);
+  let out = `<pattern id="tejL" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="5" cy="5" r="3.4" fill="#6f97df"/><circle cx="16" cy="16" r="3" fill="#b9d0ff"/></pattern>`;
+  const tapa = (x0, cara, lomo = 'izq') => {
+    let r = `<rect x="${x0}" y="-200" width="300" height="400" rx="18" fill="#8fb7ff" ${L(10)}/><rect x="${x0 + 5}" y="-195" width="290" height="390" rx="15" fill="url(#tejL)"/>`;
+    r += `<rect x="${lomo === 'izq' ? x0 : x0 + 268}" y="-200" width="32" height="400" rx="10" fill="${CY.cafe}" ${L(8)}/>`;
+    if (cara === 'portada') {
+      r += `<rect x="${x0 + 38}" y="-118" width="236" height="210" rx="12" fill="#ffffff" ${L(7)}/>`;
+      ['PARA GANARLE', 'OTRA VEZ', 'A DON CHUY'].forEach((w, i) => r += `<text x="${x0 + 156}" y="${-66 + i * 46}" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="${i === 2 ? 34 : 30}" fill="${C.marino}">${w}</text>`);
+      const hx = x0 + 156, hy = 58;
+      r += `<path d="M ${hx} ${hy + 14} C ${hx - 30} ${hy - 6} ${hx - 22} ${hy - 30} ${hx} ${hy - 16} C ${hx + 22} ${hy - 30} ${hx + 30} ${hy - 6} ${hx} ${hy + 14}Z" fill="${C.coral}"/><path d="M ${hx - 26} ${hy + 12} L ${hx + 26} ${hy - 26}" stroke="${C.marino}" stroke-width="6" stroke-linecap="round"/>`;
+    }
+    return r;
+  };
+  const sep = (bx) => `<path d="M ${bx} 186 Q ${bx + 4 + sw * .4} 236 ${bx + 14 + sw} 272" fill="none" stroke="${C.marino}" stroke-width="15" stroke-linecap="round"/><path d="M ${bx} 186 Q ${bx + 4 + sw * .4} 236 ${bx + 14 + sw} 272" fill="none" stroke="${C.coral}" stroke-width="8" stroke-linecap="round"/>` +
+    [[-8, 0], [8, 0], [0, 10], [-5, 16], [6, 18]].map(([a, b]) => `<path d="M ${bx + 14 + sw} 272 l ${a} ${22 + b}" stroke="${C.coral}" stroke-width="6" stroke-linecap="round"/>`).join('') +
+    `<path d="M ${bx} -200 q -4 -20 10 -26" fill="none" stroke="${C.coral}" stroke-width="7" stroke-linecap="round"/>`;
+  if (o.gira != null) {        // cerrada y Yona le da la vuelta: atrás (lisa) → portada (la etiqueta)
+    const gk = clamp(o.gira), c = Math.cos(Math.PI * gk);
+    out += `<g transform="scale(${Math.max(.02, Math.abs(c)).toFixed(3)} 1)">` + sep(-90) + tapa(-150, gk < .5 ? 'atras' : 'portada', gk < .5 ? 'der' : 'izq') + `</g>`;
+    return g(x, y, s, out);
+  }
+  let b = '';
+  if (ab > .02) b += `<rect x="-6" y="-206" width="316" height="412" rx="18" fill="#8fb7ff" ${L(8)}/>`;   // pasta de atrás que asoma
+  const h = o.hoja, volteando = h != null && h > 0 && h < 1;
+  b += sep(12);
+  b += P_paginaLupe(0, volteando ? o.der : o.der);
+  const c = Math.cos(Math.PI * ab);
+  if (ab >= .5) {             // la pasta ya pasó al lado izquierdo: se ve su hoja de adentro
+    const k = Math.max(.02, -c).toFixed(3);
+    b += `<g transform="scale(${k} 1)"><rect x="-310" y="-206" width="316" height="412" rx="18" fill="#8fb7ff" ${L(8)}/>` + P_paginaLupe(-300, volteando ? o.izq0 : o.izq) + `</g>`;
+  }
+  if (volteando) {            // una hoja pasa de derecha a izquierda
+    const ch = Math.cos(Math.PI * h);
+    b += ch > 0 ? `<g transform="scale(${Math.max(.02, ch).toFixed(3)} 1)">${P_paginaLupe(0, o.der0)}</g>` : `<g transform="scale(${Math.max(.02, -ch).toFixed(3)} 1)">${P_paginaLupe(-300, o.izq)}</g>`;
+  }
+  if (ab < .5) b += `<g transform="scale(${Math.max(.02, c).toFixed(3)} 1)">${tapa(0, 'atras', 'izq')}</g>`;   // la pasta, cerrándose o abriéndose
+  if (ab > .02) b += `<path d="M 0 -200 V 200" ${L(8)}/>`;
+  out += `<g transform="translate(${(-150 * (1 - ab)).toFixed(1)} 0)">${b}</g>`;
+  return g(x, y, s, out);
+};
+
+// El rebozo de la abuelita tapando la libreta (k 0..1 entra)
+P_rebozoTapa = (x, y, s, k = 1) => k <= 0 ? '' : g(x, y, s * E.back(k), `<path d="M -190 -70 Q 0 -140 190 -70 L 205 70 Q 0 120 -205 70Z" fill="${CY.rebozo}" ${L(9)}/>` +
+  `<path d="M -150 -40 Q -120 10 -140 60 M 150 -40 Q 120 10 140 60 M -40 -80 Q -10 0 -30 90" fill="none" stroke="${CY.rebozo2}" stroke-width="7"/>` +
+  Array.from({ length: 14 }, (_, i) => `<path d="M ${-195 + i * 30} ${74 + Math.abs(7 - i) * 2} v 30" stroke="${CY.rebozo2}" stroke-width="6" stroke-linecap="round"/>`).join(''));
+
+// Celular de la tía: rectángulo marino liso (sin botones, sin marca, sin cámara) que solo muestra la barra de descarga
+P_celularY = (x, y, s, nivel = .01, rot = 0) => g(x, y, s, `<g transform="rotate(${rot})"><rect x="-80" y="-140" width="160" height="280" rx="26" fill="${C.marino}" ${L(8, '#06101f')}/><rect x="-64" y="-120" width="128" height="240" rx="12" fill="#1a3460"/>` +
+  `<rect x="-50" y="-16" width="100" height="32" rx="16" fill="#0a1830" stroke="${C.cielo}" stroke-width="4"/><rect x="-46" y="-12" width="${Math.max(8, 92 * nivel).toFixed(1)}" height="24" rx="12" fill="${C.amarillo}"/>` +
+  `<text x="0" y="56" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="34" fill="#eef3ff">${Math.round(nivel * 100)} %</text></g>`);
+
+// Tarjeta de dato (fondo marino, borde coral): filas = [[texto, tamaño, color, fuente], ...]. Arriba, centrada en cx.
+P_tarjetaAlto = filas => 40 + filas.reduce((a, f) => a + f[1] * 1.22, 0) + 26;
+P_tarjetaDato = (y0, filas, k = 1, cx = 495, w = 870) => {
+  let hh = 40, txt = '';
+  filas.forEach(([t, sz, col, f]) => { hh += sz * 1.22; txt += `<text x="${cx}" y="${(y0 + hh - sz * .27).toFixed(0)}" text-anchor="middle" font-family="${f || 'Space Grotesk'}" font-weight="700" font-size="${sz}" fill="${col || '#eef3ff'}">${t}</text>`; });
+  hh += 26;
+  const kk = E.back(k).toFixed(3), cy = y0 + hh / 2;
+  return `<g transform="translate(${cx} ${cy}) scale(${kk}) translate(${-cx} ${-cy})"><rect x="${cx - w / 2}" y="${y0}" width="${w}" height="${hh}" rx="40" fill="#0d1f3c" stroke="#ff8a6b" stroke-width="10"/>${txt}</g>`;
+};
+
+// ===================== Capítulo 5: "El internet del vecino" (25 nov 2026) =====================
+// Personaje nuevo: Don Chuy, el vecino (subcampeón de 1986). Lugar nuevo: su sala (pared menta, sillón café,
+// repisa con el módem y la pared de trofeos). Todo genérico: módem blanco sin marca, consola gris vieja sin logo,
+// controles genéricos (P_control), diadema gris sin marca; la tele solo se ve como luz.
+const CH = { piel: '#cf946b', piel2: '#b57a52', canas: '#f4f5f8', canas2: '#c9ced8', cuadro: '#fdf0dc', pantalon: '#4a5470', zapato: '#5b3a2a',
+  diadema: '#9aa3b5', menta: '#cfeee0', menta2: '#b9e2cf', madera: '#a8714d', madera2: '#8a5a3f', sillon: '#8e5a3a', sillon2: '#6f4329' };
+
+// ---------- DON CHUY ----------
+// o: {pose:'de_pie'|'sentado', ojos (los de ojosY), mx, my, boca, habla, sudor 0..1, sonrojo 0..1, rot (grados),
+//     brazos:'abajo'|'puerta'|'cruzados'|'diadema'|'control'|'dos'|'avienta'|'papel'|'senala', manoX, manoY, t}
+P_donChuy = function (x, y, s, o = {}) {
+  const t = o.t || 0, hab = o.habla || 0, pie = o.pose !== 'sentado';
+  let out = `<pattern id="cuadChuy" width="44" height="44" patternUnits="userSpaceOnUse"><rect width="44" height="44" fill="${CH.cuadro}"/>` +
+    `<rect width="44" height="14" fill="${C.coral}" opacity=".75"/><rect width="14" height="44" fill="${C.coral}" opacity=".75"/><rect width="14" height="14" fill="#e8684a"/></pattern>`;
+  // piernas: pantalón gris oscuro y zapatos cafés
+  [-1, 1].forEach(l => {
+    const px = l * 52;
+    if (pie) out += `<rect x="${px - 34}" y="-10" width="68" height="300" rx="26" fill="${CH.pantalon}" ${L()}/>` +
+      `<path d="M ${px - 44} 318 Q ${px - 40} 282 ${px} 282 Q ${px + 46} 282 ${px + 56} 318Z" fill="${CH.zapato}" ${L(8)}/>`;
+    else out += `<rect x="${px - 42}" y="-20" width="84" height="90" rx="32" fill="${CH.pantalon}" ${L()}/><rect x="${px - 34}" y="40" width="68" height="190" rx="26" fill="${CH.pantalon}" ${L()}/>` +
+      `<path d="M ${px - 44} 258 Q ${px - 40} 222 ${px} 222 Q ${px + 46} 222 ${px + 56} 258Z" fill="${CH.zapato}" ${L(8)}/>`;
+  });
+  // camisa de cuadros (torso delgado y alto) y chaleco café
+  out += `<path d="M -120 -290 Q -142 -140 -118 15 Q 0 34 118 15 Q 142 -140 120 -290 Q 0 -318 -120 -290Z" fill="url(#cuadChuy)" ${L()}/>`;
+  out += `<path d="M -120 -290 Q -142 -140 -118 15 Q -80 24 -42 26 L -30 -150 L -48 -296 Q -90 -298 -120 -290Z" fill="${CY.cafe}" ${L(9)}/>`;
+  out += `<path d="M 120 -290 Q 142 -140 118 15 Q 80 24 42 26 L 30 -150 L 48 -296 Q 90 -298 120 -290Z" fill="${CY.cafe}" ${L(9)}/>`;
+  out += [-90, -40, 10].map(yy => `<circle cx="-40" cy="${yy}" r="7" fill="${C.oro}" ${L(4)}/>`).join('');
+  out += `<path d="M -40 -300 L 0 -250 L 40 -300" fill="${CH.cuadro}" ${L(8)}/>`;   // cuello de la camisa
+  // cuello
+  out += `<rect x="-30" y="-348" width="60" height="62" rx="18" fill="${CH.piel2}" ${L(8)}/>`;
+  // cabeza
+  let cab = '';
+  cab += `<ellipse cx="-102" cy="-418" rx="20" ry="28" fill="${CH.piel}" ${L(8)}/><ellipse cx="102" cy="-418" rx="20" ry="28" fill="${CH.piel}" ${L(8)}/>`;
+  cab += `<ellipse cx="0" cy="-420" rx="100" ry="112" fill="${CH.piel}" ${L()}/>`;
+  cab += `<path d="M -100 -470 Q -112 -430 -96 -400 L -84 -404 Q -92 -440 -82 -470Z M 100 -470 Q 112 -430 96 -400 L 84 -404 Q 92 -440 82 -470Z" fill="${CH.canas}" ${L(6)}/>`;   // patillas blancas
+  // arrugas
+  cab += `<path d="M -40 -505 Q 0 -515 40 -505" fill="none" stroke="${CH.piel2}" stroke-width="5" stroke-linecap="round"/>`;
+  // ojos y cejas blancas pobladas
+  const tipo = o.ojos || 'normal';
+  cab += ojosY(0, -428, 40, tipo, o.mx || 0, o.my || 0, t, 21, 24);
+  const cj = tipo === 'panico' || tipo === 'grande' ? -14 : tipo === 'seria' || tipo === 'harto' ? 6 : tipo === 'entrecerrados' ? 4 : 0;
+  const ang = tipo === 'triste' || o.triste ? -10 : tipo === 'seria' ? 8 : 0;
+  let cejas = '';
+  [-1, 1].forEach(l => {
+    const cx = l * 42, yy = -462 + cj;
+    cejas += `<path d="M ${cx - 34} ${yy + 6 + l * ang * .5} Q ${cx - 26} ${yy - 22} ${cx - 8} ${yy - 12} Q ${cx} ${yy - 26} ${cx + 12} ${yy - 12} Q ${cx + 30} ${yy - 20} ${cx + 36} ${yy + 4 - l * ang * .5} Q ${cx} ${yy - 2} ${cx - 34} ${yy + 6 + l * ang * .5}Z" fill="${CH.canas}" ${L(6)}/>`;
+  });
+  // nariz grande
+  cab += `<ellipse cx="0" cy="-390" rx="24" ry="20" fill="${CH.piel2}" ${L(7)}/>`;
+  // sonrojo
+  // (el sonrojo va al final, encima del bigote, para que se vea)
+  // boca (debajo del bigote) y bigote blanco grande que brinca al hablar
+  cab += bocaY(0, -338, hab, o.boca || 'neutral', .8);
+  const by = -hab * 7;
+  cab += `<path d="M -92 ${-338 + by} Q -78 ${-388 + by} -20 ${-378 + by} Q 0 ${-372 + by} 20 ${-378 + by} Q 78 ${-388 + by} 92 ${-338 + by} Q 70 ${-344 + by} 50 ${-352 + by} Q 0 ${-336 + by} -50 ${-352 + by} Q -70 ${-344 + by} -92 ${-338 + by}Z" fill="${CH.canas}" ${L(7)}/>`;
+  cab += `<path d="M -60 ${-364 + by} Q -40 ${-372 + by} -20 ${-366 + by} M 20 ${-366 + by} Q 40 ${-372 + by} 60 ${-364 + by}" fill="none" stroke="${CH.canas2}" stroke-width="5" stroke-linecap="round"/>`;
+  // gorra beisbolera azul, sin logo
+  cab += `<path d="M -104 -478 Q -112 -590 0 -594 Q 112 -590 104 -478Z" fill="${C.azul}" ${L()}/>`;
+  cab += `<path d="M 0 -594 V -484 M -60 -582 Q -50 -530 -52 -482 M 60 -582 Q 50 -530 52 -482" fill="none" stroke="#2557d6" stroke-width="5"/><circle cx="0" cy="-596" r="10" fill="${C.azul}" ${L(5)}/>`;
+  cab += `<ellipse cx="0" cy="-480" rx="126" ry="24" fill="#2557d6" ${L(9)}/>` + cejas;   // las cejas blancas van encima de la visera
+  // diadema gris genérica con micrófono
+  cab += `<path d="M -110 -440 Q -126 -616 0 -620 Q 126 -616 110 -440" fill="none" stroke="${C.marino}" stroke-width="26" stroke-linecap="round"/><path d="M -110 -440 Q -126 -616 0 -620 Q 126 -616 110 -440" fill="none" stroke="${CH.diadema}" stroke-width="12" stroke-linecap="round"/>`;
+  cab += `<rect x="-136" y="-462" width="40" height="76" rx="16" fill="#6b7387" ${L(8)}/><rect x="96" y="-462" width="40" height="76" rx="16" fill="#6b7387" ${L(8)}/>`;
+  cab += `<path d="M -116 -400 Q -110 -340 -56 -334" fill="none" stroke="${C.marino}" stroke-width="14" stroke-linecap="round"/><path d="M -116 -400 Q -110 -340 -56 -334" fill="none" stroke="${CH.diadema}" stroke-width="6" stroke-linecap="round"/><circle cx="-50" cy="-334" r="11" fill="#3a4258" ${L(5)}/>`;
+  if (o.sonrojo) cab += `<circle cx="-70" cy="-392" r="${21 * o.sonrojo}" fill="${C.coral}" opacity=".9"/><circle cx="70" cy="-392" r="${21 * o.sonrojo}" fill="${C.coral}" opacity=".9"/>`;
+  // sudor
+  if (o.sudor) for (let i = 0; i < 3; i++) { const k = (t * 1.3 + i / 3) % 1;
+    cab += gota([-118, 112, 84][i], -470 + [20, 0, 50][i] + k * 90, .8, o.sudor * (1 - k * .6)); }
+  out += `<g transform="rotate(${o.cabeza || 0} 0 -330)">${cab}</g>`;
+  // brazos (manga de cuadros coral)
+  const br = o.brazos || 'abajo', MG = '#f08a6b', P = CH.piel;
+  const bz = (x2, y2, xc, yc, lado) => brazoY(lado * 118, -270, xc, yc, x2, y2, MG, P, 42, 26);
+  if (br === 'puerta') out += bz(-150, -10, -170, -130, -1) + bz(o.manoX ?? 250, o.manoY ?? -420, 240, -260, 1);
+  else if (br === 'cruzados') out += bz(80, -150, -150, -100, -1) + bz(-80, -170, 150, -110, 1) + `<circle cx="80" cy="-150" r="26" fill="${P}" ${L(8)}/>`;
+  else if (br === 'diadema') out += bz(-150, -40, -200, -150, -1) + bz(128, -430, 230, -330, 1);
+  else if (br === 'control') out += bz(-55, -150, -170, -90, -1) + bz(55, -150, 170, -90, 1) + `<g transform="translate(0 -150)">${P_control(0, 0, .5)}</g>`;
+  else if (br === 'dos') out += bz(-180, -150, -190, -90, -1) + bz(180, -150, 190, -90, 1) + `<g transform="translate(-180 -150) rotate(-15)">${P_control(0, 0, .42)}</g><g transform="translate(180 -150) rotate(15)">${P_control(0, 0, .42)}</g>`;
+  else if (br === 'avienta') out += bz(-180, -150, -190, -90, -1) + `<g transform="translate(-180 -150) rotate(-15)">${P_control(0, 0, .42)}</g>` + bz(o.manoX ?? -330, o.manoY ?? -380, -260, -250, 1);
+  else if (br === 'papel') out += bz(-150, -10, -170, -130, -1) + bz(o.manoX ?? 200, o.manoY ?? -560, 230, -380, 1);
+  else if (br === 'senala') out += bz(-150, -10, -170, -130, -1) + bz(o.manoX ?? 320, o.manoY ?? -360, 240, -250, 1);
+  else if (br === 'estira') out += bz(-24, -190, -170, -60, -1) + bz(24, -190, 170, -60, 1) +   // cap. 6: estira los dedos hacia el frente
+    `<path d="M -50 -214 h 100 M -50 -194 h 100 M -50 -174 h 100" stroke="${CH.piel2}" stroke-width="6" stroke-linecap="round"/>`;
+  else if (br === 'letrero') out += bz(-(o.manoX ?? 120), o.manoY ?? -560, -220, -380, -1) + bz(o.manoX ?? 120, o.manoY ?? -560, 220, -380, 1) + (o.objeto || '');   // cap. 6: alza un letrero con las dos manos
+  else out += bz(-150, -10, -170, -130, -1) + bz(150, -10, 170, -130, 1);
+  return g(x, y, s, `<g transform="rotate(${o.rot || 0} 0 ${pie ? 320 : 0})">${out}</g>`);
+};
+
+// Módem genérico: caja blanca con dos antenas y lucecitas verdes que parpadean (sin marca ni letras)
+P_modem = (x, y, s, t = 0, trabado = false) => g(x, y, s, `<path d="M -70 -40 L -90 -170 M 70 -40 L 90 -170" ${L(12)}/><path d="M -70 -40 L -90 -170 M 70 -40 L 90 -170" stroke="#f5f5f5" stroke-width="5" stroke-linecap="round"/>` +
+  `<rect x="-120" y="-44" width="240" height="84" rx="18" fill="#f5f5f5" ${L(8)}/>` +
+  [0, 1, 2, 3, 4].map(i => { const on = trabado ? (i < 2) : Math.sin(t * (7 + i * 3) + i * 2) > -.2;
+    return `<circle cx="${-70 + i * 35}" cy="0" r="9" fill="${on ? C.verde : '#9ab8a8'}"/>`; }).join(''));
+
+// El papelito doblado pegado debajo del módem. voltea 0..1: se voltea (a la mitad cambia de cara) y muestra la contraseña a mano.
+// texto (cap. 6, opcional): arreglo de renglones a mano en lugar de la contraseña (el papel crece para que quepan)
+P_papelito = (x, y, s, voltea = 0, rot = 0, texto = null) => {
+  const sx = Math.abs(Math.cos(voltea * Math.PI)), frente = voltea > .5, n = texto ? texto.length : 1, hh = texto ? 40 + n * 62 : 140, ww = texto ? 560 : 430;
+  let o = `<rect x="${-ww / 2}" y="${-hh / 2}" width="${ww}" height="${hh}" rx="8" fill="#fff6c8" ${L(7)}/>`;
+  if (frente && texto) o += texto.map((t, i) => `<text x="0" y="${-hh / 2 + 66 + i * 62}" text-anchor="middle" font-family="Caveat" font-weight="700" font-size="50" fill="#2f4fb0">${t}</text>`).join('');
+  else if (frente) o += `<text x="0" y="22" text-anchor="middle" font-family="Caveat" font-weight="700" font-size="62" fill="#2f4fb0">LUPEMEGANA86</text>`;
+  else o += `<path d="M 0 ${-hh / 2} V ${hh / 2}" stroke="#e3d7a0" stroke-width="5"/><path d="M -200 -70 L -160 -40" stroke="#e3d7a0" stroke-width="4"/>` +
+    `<rect x="-60" y="-86" width="120" height="30" rx="4" fill="#dbe5ff" opacity=".85"/>`;   // la cinta que lo pega
+  return g(x, y, s, `<g transform="rotate(${rot}) scale(${Math.max(.03, sx).toFixed(3)} 1)">${o}</g>`);
+};
+
+// Copa de subcampeón con su placa "SUBCAMPEÓN 1986"
+P_copaSub = (x, y, s, brillo = 0) => g(x, y, s, (brillo ? `<circle cy="-50" r="${120 + 30 * brillo}" fill="#fff" opacity="${(.35 * brillo).toFixed(2)}"/>` : '') +
+  P_trofeo(0, -40, 1) + `<rect x="-100" y="40" width="200" height="86" rx="10" fill="#f7e7b0" ${L(7)}/>` +
+  `<text x="0" y="76" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="27" fill="${C.marino}">SUBCAMPEÓN</text>` +
+  `<text x="0" y="112" text-anchor="middle" font-family="Space Grotesk" font-weight="700" font-size="32" fill="${CY.cafe}">1986</text>`);
+
+// Consola gris vieja genérica: caja con dos ranuras y una lucecita (sin logo, sin forma de una consola real)
+P_consolaVieja = (x, y, s) => g(x, y, s, `<rect x="-170" y="-60" width="340" height="120" rx="14" fill="#a9afbd" ${L(8)}/>` +
+  `<rect x="-140" y="-36" width="170" height="16" rx="6" fill="#6b7387"/><rect x="-140" y="-6" width="170" height="16" rx="6" fill="#6b7387"/>` +
+  `<circle cx="120" cy="-10" r="12" fill="${C.rojo}" ${L(4)}/><path d="M -170 30 H 170" stroke="#8b93a6" stroke-width="6"/>`);
+
+// Cuchara de palo (el micrófono de la tía)
+P_cuchara = (x, y, s) => g(x, y, s, `<path d="M 0 10 L 0 110" stroke="${C.marino}" stroke-width="26" stroke-linecap="round"/><path d="M 0 10 L 0 110" stroke="#c98f5a" stroke-width="12" stroke-linecap="round"/>` +
+  `<ellipse cx="0" cy="-28" rx="30" ry="40" fill="#c98f5a" ${L(8)}/><ellipse cx="0" cy="-30" rx="17" ry="25" fill="#a8714d"/>`);
+
+// Celular liso de la tía viendo la novela: solo luz rosa y corazoncitos (sin marca, sin imagen de ningún programa)
+P_celNovela = (x, y, s, t = 0) => g(x, y, s, `<rect x="-70" y="-120" width="140" height="240" rx="22" fill="${C.marino}" ${L(8, '#06101f')}/><rect x="-56" y="-104" width="112" height="208" rx="10" fill="#ff9ec0"/>` +
+  [0, 1].map(i => { const k = (t * .9 + i / 2) % 1; return `<path d="M ${-14 + i * 20} ${40 - k * 120} c -10 -14 -28 -2 -14 12 l 14 12 l 14 -12 c 14 -14 -4 -26 -14 -12Z" fill="#fff" opacity="${(1 - k).toFixed(2)}"/>`; }).join(''));
+
+// Silla de madera (la tía se sube como narradora)
+P_sillaY = (x, y, s) => g(x, y, s, `<rect x="-110" y="-330" width="26" height="330" rx="8" fill="${CH.madera}" ${L(7)}/><rect x="84" y="-330" width="26" height="330" rx="8" fill="${CH.madera}" ${L(7)}/>` +
+  `<rect x="-110" y="-330" width="220" height="40" rx="8" fill="${CH.madera}" ${L(7)}/><rect x="-130" y="-170" width="260" height="34" rx="8" fill="${CH.madera2}" ${L(7)}/>` +
+  `<rect x="-120" y="-136" width="22" height="136" fill="${CH.madera}" ${L(6)}/><rect x="98" y="-136" width="22" height="136" fill="${CH.madera}" ${L(6)}/>`);
+
+// Círculo de "cargando" (ocho puntitos que giran; congelado si t es fijo)
+P_cargando = (x, y, s, t = 0) => g(x, y, s, `<circle r="120" fill="${C.marino}" opacity=".75"/>` + Array.from({ length: 8 }, (_, i) => {
+  const a = i / 8 * Math.PI * 2, k = ((i - Math.floor(t * 10)) % 8 + 8) % 8 / 8;
+  return `<circle cx="${(Math.cos(a) * 70).toFixed(1)}" cy="${(Math.sin(a) * 70).toFixed(1)}" r="16" fill="#fff" opacity="${(.25 + .75 * (1 - k)).toFixed(2)}"/>`;
+}).join(''));
+
+// Notitas musicales que flotan (silbido)
+P_notas = (x, y, t = 0) => [0, 1, 2].map(i => { const k = (t * .8 + i / 3) % 1;
+  return `<g transform="translate(${(x + i * 34 + Math.sin(t * 4 + i) * 16).toFixed(1)} ${(y - k * 160).toFixed(1)})" opacity="${(1 - k).toFixed(2)}"><path d="M 0 0 V -48 L 26 -56 V -10" fill="none" ${L(7)}/><circle cx="-8" cy="2" r="11" fill="${C.marino}"/><circle cx="18" cy="-8" r="11" fill="${C.marino}"/></g>`; }).join('');
+
+// Sillón café de Don Chuy (mismo dibujo que el floreado, liso y café)
+P_sillonCafe = (x, y, s) => g(x, y, s, `<rect x="-380" y="-160" width="760" height="300" rx="70" fill="${CH.sillon}" ${L()}/>` +
+  `<path d="M -120 -140 V 60 M 120 -140 V 60" stroke="${CH.sillon2}" stroke-width="10" stroke-linecap="round"/><rect x="-420" y="40" width="840" height="170" rx="60" fill="${CH.sillon2}" ${L()}/>`);
+
+// La sala de Don Chuy. o: {izquierda:'puerta'|'ventana', puerta 0..1, trofeos (repisa chica de copas), modem, papel (0..1 voltea),
+//   glow, int, sillon, t, trabado}. La tele queda del lado de la cámara: solo se ve su luz.
+P_salaChuy = (o = {}) => {
+  const t = o.t || 0, glow = o.glow || C.azul, int = o.int ?? .6;
+  let s = `<rect width="1080" height="1920" fill="${CH.menta}"/>`;
+  for (let i = 0; i < 9; i++) s += `<rect x="${i * 130 + 20}" y="0" width="56" height="1280" fill="${CH.menta2}" opacity=".7"/>`;
+  s += `<rect y="1280" width="1080" height="640" fill="${CH.madera}"/>`;
+  for (let i = 0; i < 9; i++) s += `<path d="M 0 ${1330 + i * 70} H 1080" stroke="${CH.madera2}" stroke-width="6"/>`;
+  for (let i = 0; i < 9; i++) s += `<path d="M ${(i * 170 + (i % 2) * 80) % 1080} ${1330 + i * 70} v 70" stroke="${CH.madera2}" stroke-width="6"/>`;
+  s += `<rect y="1250" width="1080" height="40" fill="${CH.madera2}" ${L(8)}/>`;
+  if (o.izquierda === 'ventana') s += P_ventanaY(null, t, false);
+  else {
+    const ab = clamp(o.puerta || 0);
+    s += `<rect x="40" y="560" width="270" height="700" fill="#fdf4e3" ${L(12)}/><rect x="40" y="560" width="270" height="700" fill="#cfe6ff" opacity=".8"/>`;
+    s += `<path d="M 40 560 L ${40 + 270 * (1 - ab * .8)} ${560 + 30 * ab} L ${40 + 270 * (1 - ab * .8)} ${1260 - 30 * ab} L 40 1260Z" fill="${CH.madera2}" ${L(12)}/>`;
+    s += `<path d="M 70 620 H ${40 + 270 * (1 - ab * .8) - 30} M 70 940 H ${40 + 270 * (1 - ab * .8) - 30}" stroke="#6f4329" stroke-width="8" opacity="${1 - ab}"/>`;
+    s += `<circle cx="${40 + 270 * (1 - ab * .8) - 30}" cy="910" r="14" fill="${C.oro}" ${L(5)}/>`;
+  }
+  // repisa de copas (de lejos)
+  if (o.trofeos !== false) {
+    s += `<rect x="380" y="690" width="330" height="26" rx="6" fill="${CH.madera2}" ${L(7)}/>`;
+    [450, 545, 640].forEach(cx => s += P_trofeo(cx, 650, .42) );
+  }
+  // repisa del módem (a la derecha) con el papelito pegado abajo
+  if (o.modem !== false) {
+    s += `<rect x="770" y="800" width="290" height="28" rx="6" fill="${CH.madera2}" ${L(7)}/><path d="M 800 828 L 830 870 M 1030 828 L 1000 870" ${L(8)}/>`;
+    s += P_modem(890, 754, .7, t, o.trabado);
+    s += P_papelito(890, 856, .22, o.papel || 0);
+  }
+  s += `<radialGradient id="glC" cx=".5" cy="1"><stop offset="0" stop-color="${glow}" stop-opacity="${0.5 * int}"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient>`;
+  s += `<rect width="1080" height="1920" fill="url(#glC)"/>`;
+  if (o.sillon) s += P_sillonCafe(540, 1290, 1.12);
+  return s;
+};
+
+// La fachada de la casa de Don Chuy (para el gancho y la portada): parte 'fondo' (pared, marco y adentro) o 'frente' (la hoja de la puerta abierta)
+P_fachadaChuy = (o = {}) => {
+  const ab = clamp(o.puerta ?? 1);
+  if (o.parte === 'frente') return `<path d="M 230 330 L ${230 + 560 * (1 - ab * .86)} ${330 + 40 * ab} L ${230 + 560 * (1 - ab * .86)} ${1480 - 40 * ab} L 230 1480Z" fill="${CH.madera2}" ${L(12)}/>` +
+    `<circle cx="${230 + 560 * (1 - ab * .86) - 40}" cy="930" r="18" fill="${C.oro}" ${L(5)}/>`;
+  let s = `<rect width="1080" height="1920" fill="#f2c98f"/>`;
+  for (let j = 0; j < 22; j++) for (let i = 0; i < 8; i++) s += `<rect x="${i * 150 + (j % 2) * 75 - 40}" y="${j * 70}" width="140" height="62" rx="6" fill="#ecbd7d"/>`;
+  s += `<rect y="1480" width="1080" height="440" fill="#b9bcc6"/><path d="M 0 1480 H 1080" ${L(10)}/>`;
+  for (let i = 0; i < 6; i++) s += `<path d="M ${i * 220} 1480 L ${i * 220 - 120} 1920" stroke="#9aa0ad" stroke-width="6"/>`;
+  s += `<rect x="210" y="310" width="600" height="1190" rx="10" fill="#8a5a3f" ${L(12)}/>`;
+  s += `<rect x="230" y="330" width="560" height="1150" fill="${CH.menta}"/>`;
+  for (let i = 0; i < 4; i++) s += `<rect x="${250 + i * 140}" y="330" width="56" height="1150" fill="${CH.menta2}" opacity=".7"/>`;
+  s += `<rect x="230" y="1150" width="560" height="330" fill="${CH.madera}"/>`;
+  s += `<path d="M 850 1480 V 1330 Q 850 1290 890 1290 H 990 Q 1030 1290 1030 1330 V 1480" fill="#d0643f" ${L(8)}/>`;   // maceta
+  s += `<path d="M 940 1290 Q 900 1180 860 1160 M 940 1290 Q 950 1170 990 1130 M 940 1290 Q 920 1200 940 1110" fill="none" stroke="#2e8b57" stroke-width="16" stroke-linecap="round"/>`;
+  return s;
+};
+
+
+// ===================== Capítulo 6: "La apuesta" (26 nov 2026) =====================
+// Objeto nuevo: el plato de pan dulce (barro café con tres conchas genéricas, sin marca de panadería) con el papelito de la
+// apuesta debajo. También: letreros de cartón con letra a mano (sin logos ni tipografías oficiales), el apretón de manos
+// y el celular liso de Yona con una lista de solo texto.
+
+// Concha genérica (cubierta crema o café con el rayado típico)
+P_concha = (x, y, s, cub = '#f6e6c8') => g(x, y, s, `<path d="M -70 20 Q -74 -50 0 -54 Q 74 -50 70 20Z" fill="#e2a868" ${L(7)}/>` +
+  `<path d="M -62 6 Q -64 -44 0 -48 Q 64 -44 62 6 Q 0 18 -62 6Z" fill="${cub}" ${L(6)}/>` +
+  `<path d="M -40 -30 Q 0 -10 40 -30 M -50 -12 Q 0 8 50 -12 M -20 -44 Q -6 -14 -10 6 M 22 -44 Q 8 -14 12 6" fill="none" stroke="${cub === '#f6e6c8' ? '#d8c09a' : '#5a2c18'}" stroke-width="5" stroke-linecap="round"/>`);
+
+// Plato de barro con tres conchas; papel 0..1: cuánto asoma el papelito doblado por debajo; quita 0..1: el plato se levanta
+P_panDulce = (x, y, s, papel = 1, quita = 0) => g(x, y, s,
+  (papel > 0 ? `<g transform="translate(${(40 + 60 * papel).toFixed(1)} 30) rotate(-8)"><rect x="-80" y="-22" width="160" height="44" rx="5" fill="#fff6c8" ${L(6)}/><path d="M 0 -22 V 22" stroke="#e3d7a0" stroke-width="4"/></g>` : '') +
+  `<g transform="translate(0 ${(-160 * E.out(quita)).toFixed(1)}) rotate(${(-8 * quita).toFixed(1)})"><ellipse cx="0" cy="20" rx="210" ry="56" fill="${CY.cafe}" ${L(9)}/><ellipse cx="0" cy="8" rx="170" ry="38" fill="#a8502f"/>` +
+  P_concha(-80, 0, .9) + P_concha(80, 0, .9, '#7a3b1f') + P_concha(0, -36, .95) + `</g>`);
+
+// Letrero de cartón con letra a mano (ancho según el texto)
+// (texto con "|" = varios renglones)
+P_letrero = (x, y, s, texto, rot = 0, tam = 64) => {
+  const rs = texto.split('|'), w = Math.max(260, Math.max(...rs.map(r => r.length)) * tam * .48 + 70), h = 70 + rs.length * tam * 1.0;
+  return g(x, y, s, `<g transform="rotate(${rot})"><rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="10" fill="#d9b38c" ${L(9)}/>` +
+    `<path d="M ${-w / 2 + 20} ${-h / 2 + 20} L ${-w / 2 + 50} ${-h / 2 + 30} M ${w / 2 - 30} ${h / 2 - 22} L ${w / 2 - 60} ${h / 2 - 30}" stroke="#b8916a" stroke-width="5"/>` +
+    rs.map((r, i) => `<text x="0" y="${(-h / 2 + 35 + tam * (i + .74)).toFixed(1)}" text-anchor="middle" font-family="Caveat" font-weight="700" font-size="${tam}" fill="${C.marino}">${r}</text>`).join('') + `</g>`);
+};
+
+// Apretón de manos (manga cielo de la abuelita a la izquierda y de cuadros coral de Don Chuy a la derecha), tiembla con t
+P_apreton = (x, y, s, t = 0) => {
+  const tb = Math.sin(t * 40) * 6;
+  return g(x, y + tb, s, `<path d="M -420 120 Q -260 60 -60 20" fill="none" stroke="${C.marino}" stroke-width="128" stroke-linecap="round"/><path d="M -420 120 Q -260 60 -60 20" fill="none" stroke="${C.cielo}" stroke-width="110" stroke-linecap="round"/>` +
+    `<path d="M 420 120 Q 260 60 60 20" fill="none" stroke="${C.marino}" stroke-width="128" stroke-linecap="round"/><path d="M 420 120 Q 260 60 60 20" fill="none" stroke="#f08a6b" stroke-width="110" stroke-linecap="round"/>` +
+    `<ellipse cx="30" cy="10" rx="90" ry="66" fill="${CH.piel}" ${L()}/><ellipse cx="-30" cy="0" rx="90" ry="62" fill="${CY.pielA}" ${L()}/>` +
+    `<path d="M -60 -30 q 30 -16 60 0 M -70 0 q 30 -16 60 0 M -64 30 q 30 -16 60 0" fill="none" stroke="#c98f6e" stroke-width="6" stroke-linecap="round"/>` +
+    `<path d="M -10 -40 Q 30 -80 80 -50" fill="none" ${L(10)}/>`);
+};
+
+// Rayitos entre dos miradas (zigzag amarillo de x1 a x2 en la altura y)
+P_rayitos = (x1, x2, y, t = 0) => {
+  let d = `M ${x1} ${y}`; const n = 7;
+  for (let i = 1; i <= n; i++) d += ` L ${lerp(x1, x2, i / n).toFixed(1)} ${(y + (i % 2 ? -26 : 26) * (1 + .3 * Math.sin(t * 30 + i))).toFixed(1)}`;
+  return `<path d="${d}" fill="none" stroke="${C.marino}" stroke-width="22" stroke-linejoin="round" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${C.amarillo}" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/>`;
+};
+
+// Celular liso de Yona con una lista de solo texto (renglones genéricos numerados, sin logos ni portadas)
+P_celLista = (x, y, s, rot = 0) => g(x, y, s, `<g transform="rotate(${rot})"><rect x="-110" y="-190" width="220" height="380" rx="30" fill="${C.marino}" ${L(8, '#06101f')}/><rect x="-92" y="-168" width="184" height="336" rx="14" fill="#eef3ff"/>` +
+  Array.from({ length: 6 }, (_, i) => `<text x="-74" y="${-120 + i * 52}" font-family="Space Grotesk" font-weight="700" font-size="30" fill="${C.marino}">${i + 1}.</text><rect x="-36" y="${-142 + i * 52}" width="${110 - (i % 3) * 18}" height="22" rx="10" fill="#9aa8c8"/>`).join('') + `</g>`);
+
+// Reloj de pared del cap. 6: el cronómetro del cap. 3 (P_crono) más chico, colgado arriba a la izquierda (seg: 360 = "6:00")
+P_relojPared = (seg, x = 250, y = 470, k = .6) => `<g transform="translate(${x} ${y}) scale(${k})">` + `<path d="M 0 -82 L 0 -130" ${L(8)}/><circle cy="-134" r="10" fill="${C.marino}"/>` + P_crono(0, 0, seg) + `</g>`;
+
+</script>
+<script>
+// ¡Que no te cache la abuelita! — Noche 1 (prueba).
+// Mantén el dedo para que Yona juegue; suéltalo cuando la abuelita se asome por la puerta.
+// Los dibujos son los de la serie (personajes.js + personajes-yona.js), convertidos una sola vez a imágenes.
+(function () {
+  'use strict';
+  const W = 1080, H = 1920;
+  const GLOW = '#2f6bff';
+  const NOCHE_SEG = 90;            // la noche dura 90 s reales (de 12:00 a 6:00 a.m.)
+  const GRACIA = 0.35;             // segundos para reaccionar cuando la abuelita ya está viendo
+
+  // ---------- capas (SVG de la serie) ----------
+  const OSCURO = '<rect width="1080" height="1920" fill="#0d1f3c" opacity=".32"/>';
+  const CAPAS = {
+    fondo0: () => P_salaYona({ glow: GLOW, int: .55, noche: true, puerta: 0 }) + OSCURO,
+    fondo1: () => P_salaYona({ glow: GLOW, int: .55, noche: true, puerta: .16 }) + OSCURO,
+    fondo2: () => P_salaYona({ glow: GLOW, int: .55, noche: true, puerta: 1 }) + OSCURO,
+    yonaJuega: () => P_yona(540, 1340, .8, { pose: 'sentado', brazos: 'control', ojos: 'grande', mechon: 0, boca: 'sonrisa', mx: 0, t: .2 }),
+    yonaDuerme: () => P_yona(540, 1340, .8, { pose: 'sentado', brazos: 'abajo', ojos: 'cerrados', mechon: 1, boca: 'o', cabeza: 12, t: .2 }),
+    yonaPanico: () => P_yona(540, 1340, .8, { pose: 'sentado', brazos: 'control', ojos: 'panico', mechon: 0, boca: 'o', mx: -1, t: .2 }),
+    lupe: () => P_lupe(178, 1090, .6, { pose: 'de_pie', brazos: 'abajo', ojos: 'seria', boca: 'chueca', reojo: 1, t: .3 }),
+    tele: () => P_luzTele(GLOW, .5) + P_teleEspaldas(540, 1800, 1.25, GLOW),
+  };
+
+  const cv = document.getElementById('lienzo');
+  const cx = cv.getContext('2d');
+  let cw = 0, ch = 0, esc = 1;
+  const img = {};
+
+  function medir() {
+    const vw = innerWidth, vh = innerHeight;
+    const k = Math.min(vw / W, vh / H);
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const cssW = Math.round(W * k), cssH = Math.round(H * k);
+    cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';
+    cw = Math.min(Math.round(cssW * dpr), 900); ch = Math.round(cw * H / W);
+    cv.width = cw; cv.height = ch; esc = cw / W;
+  }
+
+  function aImagen(svg) {
+    return new Promise((ok, mal) => {
+      const s = `<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" viewBox="0 0 ${W} ${H}">${svg}</svg>`;
+      const u = URL.createObjectURL(new Blob([s], { type: 'image/svg+xml' }));
+      const i = new Image();
+      i.onload = () => {   // se pasa a un lienzo para que dibujarla cada cuadro sea barato
+        const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+        c.getContext('2d').drawImage(i, 0, 0, cw, ch); URL.revokeObjectURL(u); ok(c);
+      };
+      i.onerror = mal; i.src = u;
+    });
+  }
+
+  async function prepararCapas() {
+    for (const k of Object.keys(CAPAS)) {
+      img[k] = await aImagen(CAPAS[k]());
+      cargado = (Object.keys(img).length) / Object.keys(CAPAS).length;
+      dibujar(0);
+    }
+  }
+
+  // ---------- sonido (sintetizado, sin archivos) ----------
+  let ac = null, sonido = true;
+  function audio() { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { } } if (ac && ac.state === 'suspended') ac.resume(); }
+  function tono(f1, f2, dur, tipo = 'sine', vol = .15, cuando = 0) {
+    if (!ac || !sonido) return;
+    const t0 = ac.currentTime + cuando, o = ac.createOscillator(), gn = ac.createGain();
+    o.type = tipo; o.frequency.setValueAtTime(f1, t0); o.frequency.exponentialRampToValueAtTime(f2, t0 + dur);
+    gn.gain.setValueAtTime(vol, t0); gn.gain.exponentialRampToValueAtTime(.001, t0 + dur);
+    o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + dur);
+  }
+  const sRechinido = () => { tono(420, 260, .35, 'sawtooth', .07); tono(380, 520, .3, 'sawtooth', .06, .3); tono(300, 230, .4, 'sawtooth', .07, .55); };
+  const sCacho = () => { tono(660, 330, .25, 'square', .1); tono(440, 220, .35, 'square', .1, .22); tono(300, 110, .6, 'square', .1, .5); };
+  const sPunto = () => tono(880, 1320, .08, 'triangle', .05);
+  const sGana = () => [523, 659, 784, 1046].forEach((f, i) => tono(f, f, .18, 'triangle', .1, i * .14));
+
+  // ---------- estado del juego ----------
+  let estado = 'cargando', cargado = 0;
+  let presionado = false;
+  let reloj = 0;          // segundos de la noche transcurridos
+  let jugado = 0;         // segundos con el dedo puesto
+  let fase = 'nada', tFase = 0, durFase = 0, proxima = 0;   // fases de la abuelita: nada → rechina → mira → cierra
+  let tFin = 0, cachado = false, ultimoMin = 0;
+
+  function nuevaNoche() {
+    reloj = 0; jugado = 0; fase = 'nada'; tFase = 0; proxima = 4 + Math.random() * 3;
+    cachado = false; ultimoMin = 0; estado = 'jugando';
+  }
+
+  function horaTexto(seg) {
+    const min = Math.floor(seg / NOCHE_SEG * 360);
+    const h = Math.floor(min / 60), m = min % 60;
+    return `${h === 0 ? 12 : h}:${String(m).padStart(2, '0')} a.m.`;
+  }
+
+  function paso(dt) {
+    if (estado !== 'jugando') return;
+    reloj += dt;
+    if (presionado) {
+      jugado += dt;
+      const min = Math.floor(jugado / NOCHE_SEG * 360);
+      if (min >= ultimoMin + 10) { ultimoMin = min; sPunto(); }
+    }
+    tFase += dt;
+    if (fase === 'nada' && reloj >= proxima) { fase = 'rechina'; tFase = 0; durFase = 1.1; sRechinido(); }
+    else if (fase === 'rechina' && tFase >= durFase) { fase = 'mira'; tFase = 0; durFase = 1.4 + Math.random() * 1.4; }
+    else if (fase === 'mira') {
+      if (presionado && tFase > GRACIA) { cachado = true; terminar(); return; }
+      if (tFase >= durFase) { fase = 'cierra'; tFase = 0; durFase = .4; }
+    } else if (fase === 'cierra' && tFase >= durFase) { fase = 'nada'; tFase = 0; proxima = reloj + 3 + Math.random() * 5; }
+    if (reloj >= NOCHE_SEG) terminar();
+  }
+
+  function terminar() {
+    estado = 'fin'; tFin = performance.now();
+    if (cachado) { sCacho(); if (navigator.vibrate) navigator.vibrate([120, 60, 220]); } else sGana();
+  }
+
+  // ---------- dibujo ----------
+  function texto(t, x, y, tam, col = '#fff', alin = 'center', borde = 10) {
+    cx.font = `800 ${tam * esc}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
+    cx.textAlign = alin; cx.textBaseline = 'middle'; cx.lineJoin = 'round';
+    if (borde) { cx.lineWidth = borde * esc; cx.strokeStyle = '#0d1f3c'; cx.strokeText(t, x * esc, y * esc); }
+    cx.fillStyle = col; cx.fillText(t, x * esc, y * esc);
+  }
+  function caja(x, y, w, h, r, fondo, borde = '#0d1f3c') {
+    cx.beginPath(); cx.roundRect(x * esc, y * esc, w * esc, h * esc, r * esc);
+    cx.fillStyle = fondo; cx.fill(); cx.lineWidth = 8 * esc; cx.strokeStyle = borde; cx.stroke();
+  }
+
+  function dibujar(t) {
+    cx.clearRect(0, 0, cw, ch);
+    if (estado === 'cargando') {
+      cx.fillStyle = '#0d1f3c'; cx.fillRect(0, 0, cw, ch);
+      texto('Cargando la sala…', 540, 900, 64);
+      caja(240, 1000, 600, 40, 20, '#1a3460'); if (cargado > 0) caja(240, 1000, 600 * cargado, 40, 20, '#ff8a6b');
+      return;
+    }
+    // puerta según la fase
+    let fondo = img.fondo0;
+    if (fase === 'rechina') fondo = img.fondo1;
+    else if (fase === 'mira' || (estado === 'fin' && cachado)) fondo = img.fondo2;
+    else if (fase === 'cierra') fondo = img.fondo1;
+    cx.drawImage(fondo, 0, 0);
+    if (fase === 'mira' || (estado === 'fin' && cachado)) {
+      const k = fase === 'mira' ? Math.min(1, tFase / .18) : 1;     // se asoma deslizándose
+      cx.drawImage(img.lupe, (-120 + 120 * k) * esc, 0);
+    }
+    // Yona
+    let y = img.yonaDuerme, dy = 0;
+    if (estado === 'fin' && cachado) y = img.yonaPanico;
+    else if (presionado && estado === 'jugando') { y = img.yonaJuega; dy = Math.sin(t / 70) * 6; }
+    else if (estado !== 'jugando') y = img.yonaJuega;
+    cx.drawImage(y, 0, dy * esc);
+    // luz de la tele que parpadea mientras juega
+    cx.drawImage(img.tele, 0, 0);
+    if (presionado && estado === 'jugando') {
+      cx.globalAlpha = .12 + .08 * Math.sin(t / 90);
+      cx.fillStyle = ['#2f6bff', '#ff8a6b', '#3ddc84', '#c9a6ff'][Math.floor(t / 400) % 4];
+      cx.fillRect(0, 0, cw, ch); cx.globalAlpha = 1;
+    }
+    if (!presionado && estado === 'jugando') {          // Zzz de que finge dormir
+      const z = (t / 900) % 1;
+      texto('Z', 700 + z * 60, 900 - z * 120, 60 + z * 30, '#eef3ff', 'center', 8);
+      texto('z', 650 + z * 40, 960 - z * 80, 44, '#eef3ff', 'center', 6);
+    }
+    // aviso de la puerta
+    if (estado === 'jugando' && fase === 'rechina') {
+      const p = 1 + .08 * Math.sin(t / 50);
+      texto('¡¿Ñiiic?!', 300, 500, 70 * p, '#ffe600');
+    }
+    if (estado === 'jugando' && fase === 'mira' && presionado) texto('¡SUELTA!', 540, 760, 150, '#ff4d5e', 'center', 16);
+
+    // HUD
+    caja(30, 40, 1020, 150, 30, 'rgba(13,31,60,.82)', '#24406f');
+    texto(horaTexto(Math.min(reloj, NOCHE_SEG)), 70, 115, 64, '#ffe600', 'left', 0);
+    texto(`Partida: ${Math.floor(jugado / NOCHE_SEG * 360)} min`, 1010, 115, 54, '#eef3ff', 'right', 0);
+
+    if (estado === 'intro') pantallaIntro();
+    else if (estado === 'jugando' && !presionado && fase === 'nada' && jugado < .5) {
+      caja(190, 1520, 700, 170, 85, '#ff8a6b');
+      texto('Mantén el dedo para jugar', 540, 1605, 50, '#0d1f3c', 'center', 0);
+    } else if (estado === 'fin') pantallaFin();
+  }
+
+  function pantallaIntro() {
+    cx.fillStyle = 'rgba(13,31,60,.78)'; cx.fillRect(0, 0, cw, ch);
+    texto('¡Que no te cache', 540, 520, 96, '#ffe600', 'center', 14);
+    texto('la abuelita!', 540, 630, 96, '#ffe600', 'center', 14);
+    texto('Noche 1 · versión de prueba', 540, 740, 44, '#8fb7ff', 'center', 0);
+    caja(110, 830, 860, 470, 40, 'rgba(26,52,96,.95)', '#24406f');
+    texto('Son las 12 de la noche y Yona', 540, 900, 46, '#eef3ff', 'center', 0);
+    texto('quiere jugar a escondidas.', 540, 960, 46, '#eef3ff', 'center', 0);
+    texto('✋ Mantén el dedo para jugar.', 540, 1060, 46, '#eef3ff', 'center', 0);
+    texto('🚪 Si rechina la puerta, ¡SUELTA!', 540, 1140, 46, '#ff8a6b', 'center', 0);
+    texto('Aguanta hasta las 6:00 a.m.', 540, 1220, 46, '#eef3ff', 'center', 0);
+    caja(240, 1420, 600, 160, 80, '#3ddc84');
+    texto('Empezar', 540, 1500, 70, '#0d1f3c', 'center', 0);
+  }
+
+  function pantallaFin() {
+    const k = Math.min(1, (performance.now() - tFin) / 300);
+    cx.fillStyle = `rgba(13,31,60,${.55 * k})`; cx.fillRect(0, 0, cw, ch);
+    if (cachado) cx.drawImage(img.lupe, 0, 0);   // la abuelita queda a la vista
+    const min = Math.floor(jugado / NOCHE_SEG * 360);
+    if (cachado) {
+      cx.save(); cx.translate(540 * esc, 560 * esc); cx.rotate(-.12); cx.scale(.6 + .4 * k, .6 + .4 * k);
+      texto('¡TE CACHÓ!', 0, 0, 150, '#ff4d5e', 'center', 18); cx.restore();
+      texto(`Te cachó a las ${horaTexto(reloj)}`, 540, 720, 50, '#eef3ff');
+      texto('"¡Jonathan! ¿Otra vez con eso?"', 540, 800, 44, '#ffd1c2', 'center', 8);
+    } else {
+      texto('¡Llegaste a las 6:00!', 540, 600, 92, '#3ddc84', 'center', 14);
+      texto('La abuelita nunca se dio cuenta.', 540, 720, 48, '#eef3ff');
+    }
+    caja(190, 880, 700, 170, 40, 'rgba(26,52,96,.95)', '#24406f');
+    texto(`Jugaste ${min} minutos`, 540, 965, 66, '#ffe600', 'center', 0);
+    if (performance.now() - tFin > 900) { caja(240, 1420, 600, 160, 80, '#ff8a6b'); texto('Otra noche', 540, 1500, 70, '#0d1f3c', 'center', 0); }
+  }
+
+  // ---------- controles ----------
+  function abajo(e) {
+    e.preventDefault(); audio();
+    if (estado === 'intro') { nuevaNoche(); return; }
+    if (estado === 'fin') { if (performance.now() - tFin > 900) nuevaNoche(); return; }
+    if (estado === 'jugando') presionado = true;
+  }
+  function arriba(e) { if (e) e.preventDefault(); presionado = false; }
+  cv.addEventListener('pointerdown', abajo);
+  addEventListener('pointerup', arriba); addEventListener('pointercancel', arriba);
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat) abajo(e); });
+  addEventListener('keyup', e => { if (e.code === 'Space') arriba(e); });
+  addEventListener('blur', () => arriba());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) arriba(); });
+  const btnSonido = document.getElementById('sonido');
+  btnSonido.addEventListener('click', () => { sonido = !sonido; btnSonido.textContent = sonido ? '🔊' : '🔇'; });
+
+  // ---------- ciclo ----------
+  let antes = 0;
+  function ciclo(t) {
+    const dt = Math.min(.05, (t - antes) / 1000 || 0); antes = t;
+    paso(dt); dibujar(t); requestAnimationFrame(ciclo);
+  }
+  let redim = null;
+  addEventListener('resize', () => { clearTimeout(redim); redim = setTimeout(async () => { const e = estado; estado = 'cargando'; medir(); await prepararCapas(); estado = e; }, 250); });
+
+  medir();
+  dibujar(0);
+  prepararCapas().then(() => { estado = 'intro'; requestAnimationFrame(ciclo); });
+})();
+
+</script>
+</body>
+</html>
