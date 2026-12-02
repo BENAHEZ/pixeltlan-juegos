@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0d1f3c">
 <title>¡Que no te cache la abuelita! (prueba)</title>
 <style>
-html,body{margin:0;height:100%;background:#0d1f3c;overflow:hidden;overscroll-behavior:none}
+html,body{margin:0;height:100%;background:#0d1f3c;overflow:hidden;overscroll-behavior:none;touch-action:none}
 body{display:flex;align-items:center;justify-content:center;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 canvas{display:block;touch-action:none}
 #sonido{position:fixed;right:10px;bottom:10px;z-index:2;font-size:22px;width:46px;height:46px;border-radius:50%;border:2px solid #24406f;background:rgba(13,31,60,.85);color:#fff;cursor:pointer}
@@ -1637,7 +1637,7 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
   const GLOW = '#2f6bff';
   const NOCHE_SEG = 90;            // la noche dura 90 s reales (de 12:00 a 6:00 a.m.)
   const GRACIA = 0.22;              // segundos para soltar cuando ya te están viendo
-  const ESTRELLAS = [120, 180, 230];   // minutos de partida para 1, 2 y 3 estrellas
+  const ESTRELLAS = [110, 160, 200];   // minutos de partida para 1, 2 y 3 estrellas
   const VIDAS = 3;
 
   // ---------- la noche del día (igual para todos) ----------
@@ -1676,7 +1676,7 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const cssW = Math.round(W * k), cssH = Math.round(H * k);
     cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';
-    cw = Math.min(Math.round(cssW * dpr), 900); ch = Math.round(cw * H / W);
+    cw = Math.min(Math.round(cssW * dpr), 720); ch = Math.round(cw * H / W);
     cv.width = cw; cv.height = ch; esc = cw / W;
   }
 
@@ -1775,6 +1775,7 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
   const sOlla = () => { tono(1400, 1900, 1.2, 'sine', .05); tono(1450, 2000, 1.2, 'sine', .04, .05); };
   const sCacho = () => { tono(660, 330, .25, 'square', .1); tono(440, 220, .35, 'square', .1, .22); tono(300, 110, .6, 'square', .1, .5); };
   const sPunto = n => tono(700 + n * 140, 1100 + n * 180, .08, 'triangle', .05);
+  const sPasos = () => [0, .18].forEach(c => tono(180, 120, .09, 'triangle', .12, c));   // pasitos de pantufla: ¡regresa!
   const sGana = () => [523, 659, 784, 1046].forEach((f, i) => tono(f, f, .18, 'triangle', .1, i * .14));
 
   // ---------- estado del juego ----------
@@ -1797,7 +1798,13 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
   const multiplicador = () => (racha >= 6 ? 3 : racha >= 3 ? 2 : 1) * (turbo > 0 ? 2 : 1);
   const minutos = () => Math.floor(puntos);
 
-  function aviso(txt) { mensaje = txt; tMensaje = 1.8; }
+  function aviso(txt, dur = 1.8) { mensaje = txt; tMensaje = dur; }
+  let vistos = {};
+  try { vistos = JSON.parse(localStorage.getItem('abuelita-vistos') || '{}'); } catch (e) { }
+  function primeraVez(k, txt) {
+    if (vistos[k]) return; vistos[k] = 1; aviso(txt, 3);
+    try { localStorage.setItem('abuelita-vistos', JSON.stringify(vistos)); } catch (e) { }
+  }
 
   function nuevaNoche() {
     contarPartida(); musica(true); volMusica(.22); vozVisita = false;
@@ -1821,11 +1828,11 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     v.mira = tia ? .9 + azar() * .6 : 1.2 + azar() * (1 + d);
     v.finge = !tia && d > .25 && azar() < .3 + .3 * d;         // "finge que se fue" y regresa
     visita = v;
-    if (tia) sCadenita(); else sRechinido(v.aviso);
+    if (tia) { sCadenita(); primeraVez('tia', 'La tía no rechina: ¡suena su cadenita!'); } else sRechinido(v.aviso);
   }
 
   function cachado() {
-    vidas--; racha = 0; golpe = 1.3; sCacho(); marcas.push('🟥'); voz(visita && visita.quien === 'tia' ? 'tia_cacho' : 'lupe_cacho', .35);
+    vidas--; racha = 0; golpe = 1.8; puntos = Math.max(0, puntos - 15); sCacho(); marcas.push('🟥'); aviso('-15 min'); voz(visita && visita.quien === 'tia' ? 'tia_cacho' : 'lupe_cacho', .35);
     if (navigator.vibrate) navigator.vibrate([120, 60, 220]);
     if (vidas <= 0) { terminar(); return; }
     visita = { quien: visita.quien, fase: 'regaño', t: 0 };
@@ -1845,7 +1852,7 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
 
     // la olla exprés: la abuelita se va a la cocina un rato (turbo x2, sin visitas)
     if (!visita && turbo <= 0 && reloj >= proximaOlla) {
-      turbo = 4; sOlla(); voz('yona_olla', .9); volMusica(.38); setTimeout(() => volMusica(.22), 4000); aviso('¡Silbó la olla! La abuelita fue a la cocina: ¡x2!');
+      turbo = 4; sOlla(); voz('yona_olla', .9); volMusica(.38); setTimeout(() => volMusica(.22), 4000); primeraVez('olla', '¡Silbó la olla! La abuelita fue a la cocina');
       proximaOlla = reloj + 20 + azar() * 15; proxima = Math.max(proxima, reloj + 4.5);
     }
 
@@ -1853,16 +1860,18 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
       if (reloj >= proxima && turbo <= 0) nuevaVisita();
     } else {
       const v = visita; v.t += dt;
+      if (presionado && (v.fase === 'aviso' || v.fase === 'finge')) v.arriesgo = true;
       if (v.fase === 'aviso' && v.t >= v.aviso) { v.fase = 'mira'; v.t = 0; if (!presionado && !vozVisita) { vozVisita = true; voz(v.quien === 'tia' ? 'tia_asoma' : 'lupe_despierto'); } }
       else if (v.fase === 'mira') {
-        if (presionado && v.t > GRACIA) { cachado(); return; }
+        if (presionado && v.t > (v.regreso ? GRACIA + .25 : GRACIA)) { cachado(); return; }
         if (v.t >= v.mira) {
-          if (v.finge) { v.fase = 'finge'; v.t = 0; v.finge = false; v.espera = 1.6 + azar() * .8; voz('lupe_finge'); }
+          if (v.finge) { v.fase = 'finge'; v.t = 0; v.finge = false; v.espera = 1.6 + azar() * .8; voz('lupe_finge'); primeraVez('finge', 'Puerta entreabierta: ¡sigue ahí, no te confíes!'); }
           else { v.fase = 'cierra'; v.t = 0; }
         }
-      } else if (v.fase === 'finge' && v.t >= v.espera) { v.fase = 'mira'; v.t = 0; v.mira = .9 + azar() * .6; }   // ¡regresó sin rechinar!
-      else if ((v.fase === 'cierra' && v.t >= .4) || (v.fase === 'regaño' && v.t >= 1.3)) {
-        if (v.fase === 'cierra') marcas.push('🟩');
+      } else if (v.fase === 'finge' && v.t >= v.espera) { v.fase = 'mira'; v.t = 0; v.regreso = true; v.mira = .9 + azar() * .6; }   // ¡regresó sin rechinar!
+      if (v.fase === 'finge' && !v.pasos && v.t >= v.espera - .45) { v.pasos = true; sPasos(); }
+      else if ((v.fase === 'cierra' && v.t >= .4) || (v.fase === 'regaño' && v.t >= 1.8)) {
+        if (v.fase === 'cierra') marcas.push(v.arriesgo ? '🟩' : '⬜');   // verde solo si estabas jugando cuando llegó
         visita = null;
         const d = dificultad();
         proxima = reloj + (2.2 - 1.2 * d) + azar() * (4 - 2 * d);   // cada vez vienen más seguido
@@ -1899,8 +1908,15 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     for (let i = 0; i < 3; i++) texto('★', x0 + i * paso, y, tam, i < n ? '#ffe600' : '#3b5384', 'center', 0);
   }
 
+  const tactil = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } })();
   function dibujar(t) {
     cx.clearRect(0, 0, cw, ch);
+    if (tactil && innerWidth > innerHeight * 1.1) {
+      cx.fillStyle = '#0d1f3c'; cx.fillRect(0, 0, cw, ch);
+      texto('📱', 540, 800, 220, '#fff', 'center', 0);
+      texto('Gira tu celular', 540, 1050, 90, '#ffe600', 'center', 10);
+      return;
+    }
     if (estado === 'cargando') {
       cx.fillStyle = '#0d1f3c'; cx.fillRect(0, 0, cw, ch);
       texto('Cargando la sala…', 540, 900, 64);
@@ -1914,6 +1930,7 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     if (viendo || perdio) fondo = img.fondo2;
     else if (v) fondo = img.fondo1;
     cx.drawImage(fondo, 0, 0);
+    if (v && v.fase === 'finge' && estado === 'jugando') { cx.save(); cx.beginPath(); cx.rect(0, 0, 95 * esc, ch); cx.clip(); cx.drawImage(img.lupe, -10 * esc, 0); cx.restore(); }   // se le ve el rebozo
     if (viendo || perdio) {
       const k = v && v.fase === 'mira' ? Math.min(1, v.t / .15) : 1;
       cx.drawImage(v && v.quien === 'tia' ? img.tia : img.lupe, (-120 + 120 * k) * esc, 0);
@@ -1939,15 +1956,15 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
       const p = 1 + .08 * Math.sin(t / 50);
       if (v.fase === 'aviso') texto(v.quien === 'tia' ? '¡Clin, clin!' : '¡¿Ñiiic?!', 300, 500, 70 * p, '#ffe600');
       if (v.fase === 'mira' && presionado) texto('¡SUELTA!', 540, 760, 150, '#ff4d5e', 'center', 16);
-      if (v.fase === 'finge') texto('…', 175, 760, 90, '#eef3ff', 'center', 8);      // la puerta sigue entreabierta: pista
+      if (v.fase === 'finge') { texto('…', 175, 520, 130, '#eef3ff', 'center', 10); }      // la puerta sigue entreabierta: pista
     }
     if (golpe > 0 && estado === 'jugando') {
       cx.save(); cx.translate(540 * esc, 640 * esc); cx.rotate(-.12);
       texto('¡TE CACHÓ!', 0, 0, 140, '#ff4d5e', 'center', 18); cx.restore();
       texto(v && v.quien === 'tia' ? '"¡Le voy a decir a tu abuela!"' : '"¡Jonathan! ¿Otra vez?"', 540, 780, 46, '#ffd1c2', 'center', 8);
     }
-    if (turbo > 0 && estado === 'jugando') texto(`🔥 ¡x2! la abuelita está en la cocina`, 540, 1500, 44, '#ffe600', 'center', 8);
-    if (tMensaje > 0 && estado === 'jugando' && turbo <= 0) texto(mensaje, 540, 1500, 40, '#eef3ff', 'center', 8);
+    if (turbo > 0 && estado === 'jugando') texto(`🔥 ¡x2! la abuelita está en la cocina`, 540, 1500, 46, '#ffe600', 'center', 8);
+    if (tMensaje > 0 && estado === 'jugando') texto(mensaje, 540, turbo > 0 ? 1420 : 1500, 48, mensaje.startsWith('-') ? '#ff4d5e' : '#eef3ff', 'center', 8);
 
     // HUD
     caja(30, 40, 1020, 230, 30, 'rgba(13,31,60,.85)', '#24406f');
@@ -1963,6 +1980,11 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
       caja(480, 186, 300, 28, 14, '#1a3460', '#24406f'); if (k > 0) caja(480, 186, 300 * k, 28, 14, '#ffe600', '#24406f');
     }
 
+    if (estado === 'pausa') {
+      cx.fillStyle = 'rgba(13,31,60,.7)'; cx.fillRect(0, 0, cw, ch);
+      texto('Pausa', 540, 820, 120, '#ffe600', 'center', 14);
+      texto('Toca para seguir', 540, 960, 60, '#eef3ff', 'center', 8);
+    }
     if (estado === 'intro') pantallaIntro();
     else if (estado === 'jugando' && !presionado && !v && puntos < 1 && golpe <= 0) {
       caja(190, 1560, 700, 150, 75, '#ff8a6b');
@@ -1975,21 +1997,14 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     texto('¡Que no te cache', 540, 420, 96, '#ffe600', 'center', 14);
     texto('la abuelita!', 540, 530, 96, '#ffe600', 'center', 14);
     texto(`Noche ${NOCHE_NUM} · la misma para todos hoy`, 540, 630, 44, '#8fb7ff', 'center', 0);
-    caja(80, 700, 920, 640, 40, 'rgba(26,52,96,.95)', '#24406f');
-    const L = [
-      ['✋ Mantén el dedo para que Yona juegue.', '#eef3ff'],
-      ['Entre más tiempo seguido, más puntos: x2, x3.', '#eef3ff'],
-      ['🚪 Rechina la puerta: ¡SUELTA!', '#ff8a6b'],
-      ['La tía no rechina: suena su cadenita.', '#ff8a6b'],
-      ['Si la puerta se queda entreabierta,', '#eef3ff'],
-      ['la abuelita sigue ahí. ¡No te confíes!', '#eef3ff'],
-      ['🍲 Si silba la olla: ¡turbo x2!', '#ffe600'],
-      [`Tienes 3 vidas. Meta: ★ ${ESTRELLAS[0]} · ★★ ${ESTRELLAS[1]} · ★★★ ${ESTRELLAS[2]} min`, '#eef3ff'],
-    ];
-    L.forEach(([s, c], i) => texto(s, 540, 770 + i * 72, i === 7 ? 36 : 42, c, 'center', 0));
-    if (record) texto(`Tu récord: ${record} min`, 540, 1395, 44, '#ffe600', 'center', 0);
-    caja(240, 1460, 600, 150, 75, '#3ddc84');
-    texto('Empezar', 540, 1535, 70, '#0d1f3c', 'center', 0);
+    caja(70, 720, 940, 470, 40, 'rgba(26,52,96,.95)', '#24406f');
+    texto('✋ Mantén el dedo: Yona juega', 540, 810, 56, '#eef3ff', 'center', 0);
+    texto('🚪 Si alguien se asoma: ¡SUELTA!', 540, 920, 56, '#ff8a6b', 'center', 0);
+    texto('Aguanta hasta las 6:00 a.m.', 540, 1030, 56, '#eef3ff', 'center', 0);
+    texto(`★ ${ESTRELLAS[0]}   ★★ ${ESTRELLAS[1]}   ★★★ ${ESTRELLAS[2]} min`, 540, 1120, 48, '#ffe600', 'center', 0);
+    if (record) texto(`Tu récord: ${record} min`, 540, 1270, 50, '#ffe600', 'center', 0);
+    caja(160, 1400, 760, 210, 105, '#3ddc84');
+    texto('Empezar', 540, 1505, 84, '#0d1f3c', 'center', 0);
   }
 
   // ---------- tarjeta para compartir (1080x1920, se guarda como foto) ----------
@@ -2017,14 +2032,16 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     else { t('Aguanté hasta las', 540, 640, 68, '#eef3ff'); t('6:00 a.m.', 540, 760, 120, '#3ddc84', 16); }
     for (let i = 0; i < 3; i++) t('★', 540 + (i - 1) * 150, 930, 150, i < est ? '#ffe600' : '#3b5384', 10);
     t(`${minutos()} minutos jugando`, 540, 1080, 64, '#eef3ff');
-    if (marcas.length) t(marcas.slice(0, 12).join(''), 540, 1190, 58, '#fff', 0);
+    if (marcas.length) t(marcas.slice(0, 16).join(''), 540, 1190, 50, '#fff', 0);
     t(perdio ? '"¡Jonathan! ¿Otra vez con eso?"' : 'Y nadie se enteró.', 540, 1300, 50, '#ffd1c2', 8);
     t('¿Tú aguantas más?', 540, 1560, 76, '#ffe600', 12);
     g.fillStyle = '#ff8a6b'; g.beginPath(); g.roundRect(170, 1650, 740, 130, 65); g.fill();
     t('pixeltlan.com/juegos', 540, 1716, 62, '#0d1f3c', 0);
     c.toBlob(b => { if (b) tarjeta = new File([b], `abuelita-noche-${NOCHE_NUM}.png`, { type: 'image/png' }); }, 'image/png');
   }
+  let compartiendo = false;
   async function compartir() {
+    if (compartiendo) return; compartiendo = true; setTimeout(() => compartiendo = false, 2500);
     evento('compartir');
     const txt = textoCompartir();
     try {
@@ -2054,37 +2071,50 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     texto(`Jugaste ${minutos()} minutos`, 540, 910, 60, '#eef3ff', 'center', 0);
     texto(nuevoRecord ? '¡Nuevo récord!' : `Tu récord: ${record} min`, 540, 985, 42, nuevoRecord ? '#3ddc84' : '#8fb7ff', 'center', 0);
     if (est < 3) texto(`Para ${'★'.repeat(est + 1)} te faltaron ${ESTRELLAS[est] - minutos()} min`, 540, 1090, 42, '#ffd1c2', 'center', 8);
-    if (marcas.length) texto(marcas.slice(0, 12).join(''), 540, 1170, 52, '#fff', 'center', 0);
+    if (marcas.length) texto(marcas.slice(0, 16).join(''), 540, 1170, 46, '#fff', 'center', 0);
     if (performance.now() - tFin > 900) {
-      caja(190, 1250, 700, 150, 75, '#3ddc84'); texto('📲 Compartir resultado', 540, 1325, 56, '#0d1f3c', 'center', 0);
-      if (mensajeCompartir) texto(mensajeCompartir, 540, 1430, 38, '#eef3ff', 'center', 6);
-      caja(240, 1480, 600, 150, 75, '#ff8a6b'); texto('Otra noche', 540, 1555, 70, '#0d1f3c', 'center', 0);
+      caja(140, 1230, 800, 190, 95, '#3ddc84'); texto('📲 Compartir resultado', 540, 1325, 62, '#0d1f3c', 'center', 0);
+      if (mensajeCompartir) texto(mensajeCompartir, 540, 1450, 42, '#eef3ff', 'center', 6);
+      caja(190, 1500, 700, 190, 95, '#ff8a6b'); texto('Otra noche', 540, 1595, 76, '#0d1f3c', 'center', 0);
     }
   }
 
   // ---------- controles ----------
+  const btnSonido = document.getElementById('sonido');
+  const dedos = new Set();
   function abajo(e) {
+    if (e.target === btnSonido) return;
     e.preventDefault(); audio();
-    if (estado === 'intro') { nuevaNoche(); return; }
+    if (e.pointerId !== undefined) dedos.add(e.pointerId);
+    if (estado === 'pausa') { estado = 'jugando'; musica(true); return; }
+    if (estado === 'intro') { nuevaNoche(); presionado = true; return; }
     if (estado === 'fin') {
       if (performance.now() - tFin <= 900) return;
+      if (e.clientY === undefined) { nuevaNoche(); return; }   // barra espaciadora
       const r = cv.getBoundingClientRect(), y = (e.clientY - r.top) / r.height * H;
-      if (y >= 1240 && y <= 1410) compartir();
-      else if (y >= 1470) nuevaNoche();
+      if (y >= 1220 && y <= 1430) compartir();
+      else if (y >= 1490 && y <= 1700) nuevaNoche();
       return;
     }
     if (estado === 'jugando') presionado = true;
   }
-  function arriba(e) { if (e) e.preventDefault(); presionado = false; }
-  cv.addEventListener('pointerdown', abajo);
+  function arriba(e) {
+    if (e && e.pointerId !== undefined) { dedos.delete(e.pointerId); if (dedos.size > 0) return; }   // sigue jugando si queda un dedo
+    else dedos.clear();
+    presionado = false;
+  }
+  function pausar() {
+    dedos.clear(); presionado = false;
+    if (estado === 'jugando') { estado = 'pausa'; musica(false); }
+  }
+  addEventListener('pointerdown', abajo, { passive: false });   // toda la pantalla, no solo el dibujo
   addEventListener('pointerup', arriba); addEventListener('pointercancel', arriba);
   cv.addEventListener('contextmenu', e => e.preventDefault());
   addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat) abajo(e); });
   addEventListener('keyup', e => { if (e.code === 'Space') arriba(e); });
-  addEventListener('blur', () => arriba());
-  document.addEventListener('visibilitychange', () => { if (document.hidden) arriba(); });
-  const btnSonido = document.getElementById('sonido');
-  btnSonido.addEventListener('click', () => { audio(); sonido = !sonido; btnSonido.textContent = sonido ? '🔊' : '🔇'; musica(sonido && estado === 'jugando'); });
+  addEventListener('blur', pausar);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pausar(); });
+  btnSonido.addEventListener('click', () => { audio(); sonido = !sonido; btnSonido.textContent = sonido ? '🔊' : '🔇'; musica(sonido && estado === 'jugando'); btnSonido.blur(); });
 
   // ---------- ciclo ----------
   let antes = 0;
@@ -2093,7 +2123,17 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     paso(dt); dibujar(t); requestAnimationFrame(ciclo);
   }
   let redim = null;
-  addEventListener('resize', () => { clearTimeout(redim); redim = setTimeout(async () => { const e = estado; estado = 'cargando'; medir(); await prepararCapas(); estado = e; }, 250); });
+  let genRedim = 0, estadoAntes = null;
+  addEventListener('resize', () => {
+    clearTimeout(redim);
+    redim = setTimeout(async () => {
+      const g = ++genRedim;
+      if (estado !== 'cargando') estadoAntes = estado === 'jugando' ? 'pausa' : estado;   // nunca guardar "cargando"
+      estado = 'cargando'; dedos.clear(); presionado = false; musica(false);
+      medir(); await prepararCapas();
+      if (g === genRedim && estadoAntes) { estado = estadoAntes; estadoAntes = null; }
+    }, 250);
+  });
 
   // para la prueba automática (no afecta el juego)
   window.__abuelita = { estado: () => ({ estado, reloj, puntos, vidas, racha, visita, turbo }) };
