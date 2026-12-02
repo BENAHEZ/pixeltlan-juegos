@@ -1639,6 +1639,17 @@ P_relojPared = (seg, x = 250, y = 470, k = .6) => `<g transform="translate(${x} 
   const ESTRELLAS = [120, 180, 230];   // minutos de partida para 1, 2 y 3 estrellas
   const VIDAS = 3;
 
+  // ---------- la noche del día (igual para todos) ----------
+  // La semilla sale de la fecha en el centro de México: todos juegan la misma noche ese día.
+  const HOY = (() => { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date()); } catch (e) { return new Date().toISOString().slice(0, 10); } })();
+  const NOCHE_NUM = Math.max(1, Math.floor((Date.parse(HOY + 'T12:00:00Z') - Date.parse('2026-12-01T12:00:00Z')) / 864e5) + 1);
+  function generador(semilla) {        // mulberry32
+    let a = semilla >>> 0;
+    return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  const SEMILLA = +HOY.replace(/-/g, '');
+  let azar = generador(SEMILLA);
+
   // ---------- capas (SVG de la serie) ----------
   const OSCURO = '<rect width="1080" height="1920" fill="#0d1f3c" opacity=".32"/>';
   const CAPAS = {
@@ -1722,6 +1733,8 @@ P_relojPared = (seg, x = 250, y = 470, k = .6) => `<g transform="translate(${x} 
   let visita = null, proxima = 0;
   let turbo = 0, proximaOlla = 0;   // segundos de x2 que quedan (la abuelita fue a la cocina)
   let golpe = 0;                    // segundos del aviso "¡TE CACHÓ!" a media noche
+  let mensajeCompartir = '', tarjeta = null;   // la tarjeta para compartir se prepara al terminar
+  let marcas = [];                  // 🟩 esquivada, 🟥 te cachó (para compartir)
   let tFin = 0, nuevoRecord = false, ultimoAviso = 0, mensaje = '', tMensaje = 0;
 
   const dificultad = () => Math.min(1, reloj / NOCHE_SEG);       // 0 al empezar, 1 a las 6:00
@@ -1732,7 +1745,8 @@ P_relojPared = (seg, x = 250, y = 470, k = .6) => `<g transform="translate(${x} 
 
   function nuevaNoche() {
     reloj = 0; puntos = 0; racha = 0; vidas = VIDAS; visita = null; turbo = 0; golpe = 0;
-    proxima = 3 + Math.random() * 2; proximaOlla = 25 + Math.random() * 15;
+    azar = generador(SEMILLA); marcas = []; mensajeCompartir = '';
+    proxima = 3 + azar() * 2; proximaOlla = 25 + azar() * 15;
     nuevoRecord = false; ultimoAviso = 0; mensaje = ''; estado = 'jugando';
   }
 
@@ -1744,17 +1758,17 @@ P_relojPared = (seg, x = 250, y = 470, k = .6) => `<g transform="translate(${x} 
 
   function nuevaVisita() {
     const d = dificultad();
-    const tia = d > .15 && Math.random() < .35;
+    const tia = d > .15 && azar() < .35;
     const v = { quien: tia ? 'tia' : 'lupe', fase: 'aviso', t: 0 };
     v.aviso = tia ? (.6 - .25 * d) : (.95 - .45 * d);                 // la tía avisa menos
-    v.mira = tia ? .9 + Math.random() * .6 : 1.2 + Math.random() * (1 + d);
-    v.finge = !tia && d > .25 && Math.random() < .3 + .3 * d;         // "finge que se fue" y regresa
+    v.mira = tia ? .9 + azar() * .6 : 1.2 + azar() * (1 + d);
+    v.finge = !tia && d > .25 && azar() < .3 + .3 * d;         // "finge que se fue" y regresa
     visita = v;
     if (tia) sCadenita(); else sRechinido(v.aviso);
   }
 
   function cachado() {
-    vidas--; racha = 0; golpe = 1.3; sCacho();
+    vidas--; racha = 0; golpe = 1.3; sCacho(); marcas.push('🟥');
     if (navigator.vibrate) navigator.vibrate([120, 60, 220]);
     if (vidas <= 0) { terminar(); return; }
     visita = { quien: visita.quien, fase: 'regaño', t: 0 };
@@ -1775,7 +1789,7 @@ P_relojPared = (seg, x = 250, y = 470, k = .6) => `<g transform="translate(${x} 
     // la olla exprés: la abuelita se va a la cocina un rato (turbo x2, sin visitas)
     if (!visita && turbo <= 0 && reloj >= proximaOlla) {
       turbo = 4; sOlla(); aviso('¡Silbó la olla! La abuelita fue a la cocina: ¡x2!');
-      proximaOlla = reloj + 20 + Math.random() * 15; proxima = Math.max(proxima, reloj + 4.5);
+      proximaOlla = reloj + 20 + azar() * 15; proxima = Math.max(proxima, reloj + 4.5);
     }
 
     if (!visita) {
@@ -1786,14 +1800,15 @@ P_relojPared = (seg, x = 250, y = 470, k = .6) => `<g transform="translate(${x} 
       else if (v.fase === 'mira') {
         if (presionado && v.t > GRACIA) { cachado(); return; }
         if (v.t >= v.mira) {
-          if (v.finge) { v.fase = 'finge'; v.t = 0; v.finge = false; v.espera = .7 + Math.random() * .8; }
+          if (v.finge) { v.fase = 'finge'; v.t = 0; v.finge = false; v.espera = .7 + azar() * .8; }
           else { v.fase = 'cierra'; v.t = 0; }
         }
-      } else if (v.fase === 'finge' && v.t >= v.espera) { v.fase = 'mira'; v.t = 0; v.mira = .9 + Math.random() * .6; }   // ¡regresó sin rechinar!
+      } else if (v.fase === 'finge' && v.t >= v.espera) { v.fase = 'mira'; v.t = 0; v.mira = .9 + azar() * .6; }   // ¡regresó sin rechinar!
       else if ((v.fase === 'cierra' && v.t >= .4) || (v.fase === 'regaño' && v.t >= 1.3)) {
+        if (v.fase === 'cierra') marcas.push('🟩');
         visita = null;
         const d = dificultad();
-        proxima = reloj + (2.2 - 1.2 * d) + Math.random() * (4 - 2 * d);   // cada vez vienen más seguido
+        proxima = reloj + (2.2 - 1.2 * d) + azar() * (4 - 2 * d);   // cada vez vienen más seguido
       }
     }
     if (reloj >= NOCHE_SEG) terminar();
@@ -1804,6 +1819,7 @@ P_relojPared = (seg, x = 250, y = 470, k = .6) => `<g transform="translate(${x} 
   function terminar() {
     estado = 'fin'; tFin = performance.now(); presionado = false;
     nuevoRecord = guardarRecord(minutos());
+    tarjeta = null; setTimeout(prepararTarjeta, 50);
     if (vidas > 0) sGana();
   }
 
@@ -1900,7 +1916,7 @@ P_relojPared = (seg, x = 250, y = 470, k = .6) => `<g transform="translate(${x} 
     cx.fillStyle = 'rgba(13,31,60,.84)'; cx.fillRect(0, 0, cw, ch);
     texto('¡Que no te cache', 540, 420, 96, '#ffe600', 'center', 14);
     texto('la abuelita!', 540, 530, 96, '#ffe600', 'center', 14);
-    texto('Noche 2 · versión de prueba', 540, 630, 44, '#8fb7ff', 'center', 0);
+    texto(`Noche ${NOCHE_NUM} · la misma para todos hoy`, 540, 630, 44, '#8fb7ff', 'center', 0);
     caja(80, 700, 920, 640, 40, 'rgba(26,52,96,.95)', '#24406f');
     const L = [
       ['✋ Mantén el dedo para que Yona juegue.', '#eef3ff'],
@@ -1916,6 +1932,49 @@ P_relojPared = (seg, x = 250, y = 470, k = .6) => `<g transform="translate(${x} 
     if (record) texto(`Tu récord: ${record} min`, 540, 1395, 44, '#ffe600', 'center', 0);
     caja(240, 1460, 600, 150, 75, '#3ddc84');
     texto('Empezar', 540, 1535, 70, '#0d1f3c', 'center', 0);
+  }
+
+  // ---------- tarjeta para compartir (1080x1920, se guarda como foto) ----------
+  function textoCompartir() {
+    const est = estrellas();
+    const res = vidas <= 0 ? `me cacharon a las ${horaTexto(reloj)}` : 'aguanté hasta las 6:00 a.m.';
+    return `¡Que no te cache la abuelita! Noche ${NOCHE_NUM}: ${res} ${'★'.repeat(est)}${'☆'.repeat(3 - est)} · ${minutos()} min jugando\n${marcas.join('')}\n¿Tú aguantas más? https://pixeltlan.com/juegos`;
+  }
+  function prepararTarjeta() {
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d'), perdio = vidas <= 0, est = estrellas();
+    g.drawImage(perdio ? img.fondo2 : img.fondo0, 0, 0, W, H);
+    if (perdio) g.drawImage(visita && visita.quien === 'tia' ? img.tia : img.lupe, 0, 0, W, H);
+    g.drawImage(perdio ? img.yonaPanico : img.yonaJuega, 0, 0, W, H);
+    g.drawImage(img.tele, 0, 0, W, H);
+    g.fillStyle = 'rgba(13,31,60,.62)'; g.fillRect(0, 0, W, H);
+    const t = (s, x, y, tam, col, borde = 12) => {
+      g.font = `800 ${tam}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      if (borde) { g.lineWidth = borde; g.strokeStyle = '#0d1f3c'; g.strokeText(s, x, y); }
+      g.fillStyle = col; g.fillText(s, x, y);
+    };
+    t('¡Que no te cache', 540, 230, 92, '#ffe600', 14); t('la abuelita!', 540, 335, 92, '#ffe600', 14);
+    t(`Noche ${NOCHE_NUM}`, 540, 440, 56, '#8fb7ff', 8);
+    if (perdio) { t('Me cacharon a las', 540, 640, 68, '#eef3ff'); t(horaTexto(reloj), 540, 760, 120, '#ff4d5e', 16); }
+    else { t('Aguanté hasta las', 540, 640, 68, '#eef3ff'); t('6:00 a.m.', 540, 760, 120, '#3ddc84', 16); }
+    for (let i = 0; i < 3; i++) t('★', 540 + (i - 1) * 150, 930, 150, i < est ? '#ffe600' : '#3b5384', 10);
+    t(`${minutos()} minutos jugando`, 540, 1080, 64, '#eef3ff');
+    if (marcas.length) t(marcas.slice(0, 12).join(''), 540, 1190, 58, '#fff', 0);
+    t(perdio ? '"¡Jonathan! ¿Otra vez con eso?"' : 'Y nadie se enteró.', 540, 1300, 50, '#ffd1c2', 8);
+    t('¿Tú aguantas más?', 540, 1560, 76, '#ffe600', 12);
+    g.fillStyle = '#ff8a6b'; g.beginPath(); g.roundRect(170, 1650, 740, 130, 65); g.fill();
+    t('pixeltlan.com/juegos', 540, 1716, 62, '#0d1f3c', 0);
+    c.toBlob(b => { if (b) tarjeta = new File([b], `abuelita-noche-${NOCHE_NUM}.png`, { type: 'image/png' }); }, 'image/png');
+  }
+  async function compartir() {
+    const txt = textoCompartir();
+    try {
+      if (tarjeta && navigator.canShare && navigator.canShare({ files: [tarjeta] })) { await navigator.share({ files: [tarjeta], text: txt }); return; }
+      if (navigator.share) { await navigator.share({ text: txt }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    // sin "compartir" del celular: se descarga la imagen y se copia el texto
+    if (tarjeta) { const a = document.createElement('a'); a.href = URL.createObjectURL(tarjeta); a.download = tarjeta.name; document.body.appendChild(a); a.click(); a.remove(); }
+    try { await navigator.clipboard.writeText(txt); mensajeCompartir = 'Imagen guardada y texto copiado'; } catch (e) { mensajeCompartir = 'Imagen guardada'; }
   }
 
   function pantallaFin() {
@@ -1936,14 +1995,25 @@ P_relojPared = (seg, x = 250, y = 470, k = .6) => `<g transform="translate(${x} 
     texto(`Jugaste ${minutos()} minutos`, 540, 910, 60, '#eef3ff', 'center', 0);
     texto(nuevoRecord ? '¡Nuevo récord!' : `Tu récord: ${record} min`, 540, 985, 42, nuevoRecord ? '#3ddc84' : '#8fb7ff', 'center', 0);
     if (est < 3) texto(`Para ${'★'.repeat(est + 1)} te faltaron ${ESTRELLAS[est] - minutos()} min`, 540, 1090, 42, '#ffd1c2', 'center', 8);
-    if (performance.now() - tFin > 900) { caja(240, 1460, 600, 150, 75, '#ff8a6b'); texto('Otra noche', 540, 1535, 70, '#0d1f3c', 'center', 0); }
+    if (marcas.length) texto(marcas.slice(0, 12).join(''), 540, 1170, 52, '#fff', 'center', 0);
+    if (performance.now() - tFin > 900) {
+      caja(190, 1250, 700, 150, 75, '#3ddc84'); texto('📲 Compartir resultado', 540, 1325, 56, '#0d1f3c', 'center', 0);
+      if (mensajeCompartir) texto(mensajeCompartir, 540, 1430, 38, '#eef3ff', 'center', 6);
+      caja(240, 1480, 600, 150, 75, '#ff8a6b'); texto('Otra noche', 540, 1555, 70, '#0d1f3c', 'center', 0);
+    }
   }
 
   // ---------- controles ----------
   function abajo(e) {
     e.preventDefault(); audio();
     if (estado === 'intro') { nuevaNoche(); return; }
-    if (estado === 'fin') { if (performance.now() - tFin > 900) nuevaNoche(); return; }
+    if (estado === 'fin') {
+      if (performance.now() - tFin <= 900) return;
+      const r = cv.getBoundingClientRect(), y = (e.clientY - r.top) / r.height * H;
+      if (y >= 1240 && y <= 1410) compartir();
+      else if (y >= 1470) nuevaNoche();
+      return;
+    }
     if (estado === 'jugando') presionado = true;
   }
   function arriba(e) { if (e) e.preventDefault(); presionado = false; }
