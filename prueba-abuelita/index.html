@@ -1651,6 +1651,13 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
   const SEMILLA = +HOY.replace(/-/g, '');
   let azar = generador(SEMILLA);
 
+  // ---------- noche de Reyes (5 y 6 ene 2027 completos, hora de México) ----------
+  // Fechas con año fijo: en 2028 no se prende sola. Para probarla antes: ?reyes=1, que solo
+  // funciona en /prueba-abuelita/ (o abriendo el archivo en la computadora), nunca en /abuelita/.
+  // Todo lo nuevo cuelga de REYES: cualquier otro día el juego queda idéntico.
+  const PRUEBA = location.protocol === 'file:' || /\/prueba-abuelita\//.test(location.pathname);
+  const REYES = HOY === '2027-01-05' || HOY === '2027-01-06' || (PRUEBA && /[?&]reyes=1(&|$)/.test(location.search));
+
   // ---------- capas (SVG de la serie) ----------
   const OSCURO = '<rect width="1080" height="1920" fill="#0d1f3c" opacity=".32"/>';
   const CAPAS = {
@@ -1664,6 +1671,62 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     tia: () => P_tia(178, 1060, .58, { pose: 'de_pie', brazos: 'abajo', ojos: 'grande', boca: 'sonrisota', mx: 1, t: .3 }),
     tele: () => P_luzTele(GLOW, .5) + P_teleEspaldas(540, 1800, 1.25, GLOW),
   };
+
+  // ---------- dibujos de la noche de Reyes (diseño propio, sin marcas ni caras) ----------
+  const ORO = '#ffd257';
+  // foquitos de colores colgados de un cable (dos curvas a lo ancho de la pared)
+  const FOCOS = [];
+  for (let tramo = 0; tramo < 2; tramo++) for (let i = 0; i < 7; i++) {
+    const u = (i + .5) / 7, x0 = tramo * 540, xm = x0 + 270, x1 = x0 + 540;
+    FOCOS.push({ x: (1 - u) * (1 - u) * x0 + 2 * u * (1 - u) * xm + u * u * x1, y: 300 + 2 * u * (1 - u) * 100, c: [C.coral, C.verde, C.amarillo, '#5fa0ff', '#c9a6ff'][(tramo * 7 + i) % 5] });
+  }
+  const P_foquitos = () => `<path d="M 0 300 Q 270 400 540 300 Q 810 400 1080 300" fill="none" stroke="#1d2a1d" stroke-width="6"/>` +
+    FOCOS.map(f => `<circle cx="${f.x.toFixed(1)}" cy="${(f.y + 26).toFixed(1)}" r="30" fill="${f.c}" opacity=".3"/><rect x="${(f.x - 8).toFixed(1)}" y="${(f.y - 2).toFixed(1)}" width="16" height="14" rx="3" fill="#2b3a2b"/><ellipse cx="${f.x.toFixed(1)}" cy="${(f.y + 26).toFixed(1)}" rx="13" ry="18" fill="${f.c}" ${L(4)}/>`).join('');
+  // estrella de papel colgada (8 picos, con colitas de papel)
+  const P_estrellaPapel = (x, y, s) => {
+    let pts = '';
+    for (let i = 0; i < 16; i++) { const a = -Math.PI / 2 + i * Math.PI / 8, r = i % 2 ? 34 : 78; pts += `${(Math.cos(a) * r).toFixed(1)},${(Math.sin(a) * r).toFixed(1)} `; }
+    return `<path d="M ${x} 340 V ${y - 78 * s}" stroke="#eef3ff" stroke-width="3"/>` + g(x, y, s, `<path d="M -20 60 Q -30 130 -12 170 M 0 66 Q 4 140 -4 190 M 20 60 Q 32 130 16 170" fill="none" stroke="${C.coral}" stroke-width="8" stroke-linecap="round"/>` +
+      `<polygon points="${pts}" fill="${ORO}" ${L(6)}/><circle r="26" fill="${C.coral}" ${L(5)}/><circle r="10" fill="#fff6c8"/>`);
+  };
+  // el tenis de Yona con su cartita doblada (sin letras legibles)
+  const P_tenisY = (x, y, s) => g(x, y, s,
+    `<g transform="rotate(-24 10 -96)"><rect x="-26" y="-150" width="76" height="96" rx="6" fill="#fff6e8" ${L(5)}/><path d="M -26 -112 H 50" stroke="#d8c8a8" stroke-width="4"/><path d="M -12 -136 H 34 M -12 -126 H 24" stroke="#b9c3d9" stroke-width="5" stroke-linecap="round"/></g>` +
+    `<path d="M -90 10 Q -96 -40 -60 -60 L -10 -70 Q 10 -40 50 -34 Q 96 -26 104 6 Z" fill="#2f6bff" ${L(7)}/>` +
+    `<path d="M -60 -60 Q -30 -78 -10 -70" fill="none" stroke="#fff" stroke-width="6"/><path d="M 0 -52 L 22 -40 M 10 -60 L 34 -46" stroke="#fff" stroke-width="6" stroke-linecap="round"/>` +
+    `<path d="M -96 8 H 108 Q 112 30 90 32 H -86 Q -100 30 -96 8 Z" fill="#f5f5f5" ${L(7)}/><path d="M -40 -20 Q 10 -10 60 -18" fill="none" stroke="#ff8a6b" stroke-width="8" stroke-linecap="round"/>`);
+  // la rosca de Reyes en una mesita, con su ate verde y rojo
+  const P_rosca = (x, y, s) => {
+    let ate = '';
+    const piezas = [[-70, -2, 'v'], [-34, -22, 'r'], [16, -24, 'v'], [58, -10, 'r'], [62, 14, 'v'], [14, 26, 'r'], [-44, 22, 'v']];
+    for (const [px, py, c] of piezas) ate += `<rect x="${px - 10}" y="${py - 5}" width="20" height="10" rx="3" fill="${c === 'v' ? '#4fbf5a' : '#e23b4b'}" transform="rotate(${px % 3 ? 14 : -12} ${px} ${py})"/>`;
+    return g(x, y, s,
+      `<rect x="-110" y="40" width="220" height="22" rx="6" fill="#8a5a3f" ${L(6)}/><path d="M -90 62 V 160 M 90 62 V 160" ${L(12, '#5e3a26')}/>` +
+      `<ellipse cx="0" cy="34" rx="104" ry="14" fill="#f5f5f5" ${L(4)}/>` +
+      `<ellipse cx="0" cy="0" rx="96" ry="44" fill="#e2a868" ${L(7)}/><ellipse cx="0" cy="-2" rx="38" ry="13" fill="#f5f5f5" ${L(5)}/>` +
+      `<path d="M -80 -14 Q -60 -34 -30 -36 M 30 -36 Q 64 -32 82 -10 M 70 22 Q 40 38 0 40 M -20 40 Q -60 36 -82 18" fill="none" stroke="#f6e6c8" stroke-width="12" stroke-linecap="round"/>` + ate);
+  };
+  // regalo con moño (caja lisa, sin marcas)
+  const P_regalo = (x, y, s) => g(x, y, s,
+    `<rect x="-60" y="-70" width="120" height="90" rx="8" fill="#ff4d5e" ${L(6)}/><rect x="-70" y="-90" width="140" height="28" rx="6" fill="#ff6b7a" ${L(6)}/>` +
+    `<rect x="-11" y="-90" width="22" height="110" fill="${ORO}" ${L(4)}/>` +
+    `<path d="M 0 -92 C -30 -140 -78 -118 -50 -96 Z M 0 -92 C 30 -140 78 -118 50 -96 Z" fill="${ORO}" ${L(5)}/><circle cx="0" cy="-94" r="11" fill="${ORO}" ${L(4)}/>`);
+  // sombras de los Reyes que pasan por la pared: tres siluetas con corona, sin caras
+  const P_sombrasReyes = () => {
+    const una = (x, y, s, corona) => g(x, y, s,
+      `<path d="M -150 420 Q -150 170 -60 140 Q 0 120 60 140 Q 150 170 150 420 Z" fill="#1c1020"/>` +
+      `<ellipse cx="0" cy="60" rx="72" ry="84" fill="#1c1020"/>` + corona);
+    const picos = '<path d="M -70 -6 L -80 -96 L -40 -46 L 0 -112 L 40 -46 L 80 -96 L 70 -6 Z" fill="#1c1020"/>';
+    const redonda = '<path d="M -66 -4 L -70 -70 Q -36 -40 -20 -84 Q 0 -54 20 -84 Q 36 -40 70 -70 L 66 -4 Z" fill="#1c1020"/><circle cx="0" cy="-100" r="16" fill="#1c1020"/>';
+    const alta = '<path d="M -60 -4 L -54 -120 L -26 -70 L 0 -150 L 26 -70 L 54 -120 L 60 -4 Z" fill="#1c1020"/>';
+    return una(260, 560, 1, picos) + una(540, 520, 1.08, alta) + una(820, 580, .96, redonda);
+  };
+  const P_decoReyes = () => P_foquitos() + P_estrellaPapel(700, 470, .9) + P_tenisY(90, 1830, .72) + P_rosca(985, 1750, .78);
+  if (REYES) {   // solo esa noche se preparan las capas decoradas (los demás días no se carga nada extra)
+    for (const k of ['fondo0', 'fondo1', 'fondo2']) { const f = CAPAS[k]; CAPAS[k] = () => f() + P_decoReyes(); }
+    CAPAS.coronas = P_sombrasReyes;
+    CAPAS.regalo = () => P_regalo(110, 1740, .62);
+  }
 
   const cv = document.getElementById('lienzo');
   const cx = cv.getContext('2d');
@@ -1777,6 +1840,11 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
   const sPunto = n => tono(700 + n * 140, 1100 + n * 180, .08, 'triangle', .05);
   const sPasos = () => [0, .18].forEach(c => tono(180, 120, .09, 'triangle', .12, c));   // pasitos de pantufla: ¡regresa!
   const sGana = () => [523, 659, 784, 1046].forEach((f, i) => tono(f, f, .18, 'triangle', .1, i * .14));
+  // noche de Reyes: campanitas (distintas al rechinido y a la cadenita), "tin" de plato y brillo de regalo
+  const sCampanitas = () => [1568, 1976, 2349, 1976, 2637].forEach((f, i) => { tono(f, f * .99, .55, 'sine', .07, i * .13); tono(f * 2.01, f * 2, .3, 'sine', .02, i * .13); });
+  const sPlato = () => { tono(3150, 3080, .5, 'triangle', .07); tono(4200, 4150, .35, 'sine', .035, .01); };
+  const sRegalo = () => [1046, 1318, 1568, 2093].forEach((f, i) => tono(f, f, .25, 'sine', .08, i * .08));
+  const sDeLargo = () => { tono(880, 660, .35, 'triangle', .05); tono(660, 520, .45, 'triangle', .05, .25); };
 
   // ---------- estado del juego ----------
   let estado = 'cargando', cargado = 0;
@@ -1793,6 +1861,8 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
   let vozVisita = false;            // la primera vez que se asoman en la noche, hablan
   let marcas = [];                  // 🟩 esquivada, 🟥 te cachó (para compartir)
   let tFin = 0, nuevoRecord = false, ultimoAviso = 0, mensaje = '', tMensaje = 0;
+  // noche de Reyes: semilla aparte (SEMILLA + 7) para no mover las visitas de la noche
+  let azarR = null, reyesEv = null, proximosReyes = [], regalos = 0;   // reyesEv: null | {fase:'aviso'|'pasan', t, despierto}
 
   const dificultad = () => Math.min(1, reloj / NOCHE_SEG);       // 0 al empezar, 1 a las 6:00
   const multiplicador = () => (racha >= 6 ? 3 : racha >= 3 ? 2 : 1) * (turbo > 0 ? 2 : 1);
@@ -1811,6 +1881,10 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     reloj = 0; puntos = 0; racha = 0; vidas = VIDAS; visita = null; turbo = 0; golpe = 0;
     azar = generador(SEMILLA); marcas = []; mensajeCompartir = '';
     proxima = 3 + azar() * 2; proximaOlla = 25 + azar() * 15;
+    if (REYES) {   // pasan 2 veces: más o menos a las 2:00 y a las 4:20 a.m. del reloj del juego
+      azarR = generador(SEMILLA + 7); reyesEv = null; regalos = 0;
+      proximosReyes = [27 + azarR() * 6, 62 + azarR() * 6];
+    }
     nuevoRecord = false; ultimoAviso = 0; mensaje = ''; estado = 'jugando';
   }
 
@@ -1851,9 +1925,33 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     } else racha = 0;
 
     // la olla exprés: la abuelita se va a la cocina un rato (turbo x2, sin visitas)
-    if (!visita && turbo <= 0 && reloj >= proximaOlla) {
-      turbo = 4; sOlla(); voz('yona_olla', .9); volMusica(.38); setTimeout(() => volMusica(.22), 4000); primeraVez('olla', '¡Silbó la olla! La abuelita fue a la cocina');
+    if (!visita && turbo <= 0 && reloj >= proximaOlla && !reyesEv) {
+      if (REYES) { turbo = 4; sPlato(); volMusica(.38); setTimeout(() => volMusica(.22), 4000); primeraVez('rosca', '¡La abuelita fue a partir la rosca!'); }   // sin voz: la de la olla no cuadra
+      else { turbo = 4; sOlla(); voz('yona_olla', .9); volMusica(.38); setTimeout(() => volMusica(.22), 4000); primeraVez('olla', '¡Silbó la olla! La abuelita fue a la cocina'); }
       proximaOlla = reloj + 20 + azar() * 15; proxima = Math.max(proxima, reloj + 4.5);
+    }
+
+    // noche de Reyes: pasan los Reyes. Si Yona "está dormido", le dejan un regalo (+15 min). No quita vidas.
+    if (REYES) {
+      if (!reyesEv && !visita && turbo <= 0 && proximosReyes.length && reloj >= proximosReyes[0]) {
+        proximosReyes.shift(); reyesEv = { fase: 'aviso', t: 0, despierto: false }; sCampanitas();
+        primeraVez('reyes', 'Los Reyes solo dejan regalo si estás dormido: ¡suelta!');
+      }
+      if (reyesEv) {
+        const r = reyesEv; r.t += dt;
+        proxima = Math.max(proxima, reloj + 1.2); proximaOlla = Math.max(proximaOlla, reloj + 1.2);   // mientras pasan no llega nadie
+        if (r.fase === 'aviso' && r.t >= .8) { r.fase = 'pasan'; r.t = 0; }
+        else if (r.fase === 'pasan') {
+          if (presionado && r.t > .25) r.despierto = true;
+          if (r.t >= 1.5) {
+            reyesEv = null;
+            if (!r.despierto) {
+              regalos++; puntos += 15; marcas.push('🎁'); sRegalo(); aviso('¡Los Reyes te dejaron algo! +15 min', 2.4);
+              if (navigator.vibrate) navigator.vibrate(60);
+            } else { sDeLargo(); aviso('Los Reyes se siguieron de largo…', 2.2); }
+          }
+        }
+      }
     }
 
     if (!visita) {
@@ -1935,6 +2033,7 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
       const k = v && v.fase === 'mira' ? Math.min(1, v.t / .15) : 1;
       cx.drawImage(v && v.quien === 'tia' ? img.tia : img.lupe, (-120 + 120 * k) * esc, 0);
     }
+    if (REYES) reyesFondo(t);
     // Yona
     let y = img.yonaDuerme, dy = 0;
     if (perdio || golpe > 0) y = img.yonaPanico;
@@ -1963,8 +2062,13 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
       texto('¡TE CACHÓ!', 0, 0, 140, '#ff4d5e', 'center', 18); cx.restore();
       texto(v && v.quien === 'tia' ? '"¡Le voy a decir a tu abuela!"' : '"¡Jonathan! ¿Otra vez?"', 540, 780, 46, '#ffd1c2', 'center', 8);
     }
-    if (turbo > 0 && estado === 'jugando') texto(`🔥 ¡x2! la abuelita está en la cocina`, 540, 1500, 46, '#ffe600', 'center', 8);
-    if (tMensaje > 0 && estado === 'jugando') texto(mensaje, 540, turbo > 0 ? 1420 : 1500, 48, mensaje.startsWith('-') ? '#ff4d5e' : '#eef3ff', 'center', 8);
+    if (REYES && estado === 'jugando' && reyesEv) reyesFrente(t);
+    if (turbo > 0 && estado === 'jugando') texto(REYES ? '🔥 ¡x2! la abuelita está partiendo la rosca' : `🔥 ¡x2! la abuelita está en la cocina`, 540, 1500, 46, '#ffe600', 'center', 8);
+    if (tMensaje > 0 && estado === 'jugando') {
+      let tam = 48;
+      if (REYES) { cx.font = `800 ${tam * esc}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`; tam = Math.min(tam, tam * 1000 * esc / cx.measureText(mensaje).width); }   // los letreros largos se achican para caber
+      texto(mensaje, 540, turbo > 0 ? 1420 : 1500, tam, mensaje.startsWith('-') ? '#ff4d5e' : '#eef3ff', 'center', 8);
+    }
 
     // HUD
     caja(30, 40, 1020, 230, 30, 'rgba(13,31,60,.85)', '#24406f');
@@ -1992,17 +2096,55 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     } else if (estado === 'fin') pantallaFin();
   }
 
+  // noche de Reyes: foquitos que brillan, luz dorada con las sombras de las coronas y los regalos en el tenis
+  function reyesFondo(t) {
+    for (let i = 0; i < FOCOS.length; i++) {
+      const f = FOCOS[i], a = .5 + .5 * Math.sin(t / 380 + i * 1.7);
+      cx.globalAlpha = .35 * a; cx.fillStyle = f.c;
+      cx.beginPath(); cx.arc(f.x * esc, (f.y + 26) * esc, 34 * esc, 0, 6.283); cx.fill();
+    }
+    cx.globalAlpha = 1;
+    const r = reyesEv;
+    if (r && estado === 'jugando') {
+      // la luz entra por la ventana de afuera: primero un destello, luego cruza la pared con las sombras
+      const k = r.fase === 'aviso' ? r.t / .8 : 1;
+      const u = r.fase === 'pasan' ? r.t / 1.5 : 0;
+      const lx = (r.fase === 'pasan' ? -200 + 1500 * u : -200) * esc;
+      const gr = cx.createRadialGradient(lx, 650 * esc, 0, lx, 650 * esc, 900 * esc);
+      gr.addColorStop(0, `rgba(255,210,87,${(.55 * k).toFixed(3)})`); gr.addColorStop(1, 'rgba(255,210,87,0)');
+      cx.fillStyle = gr; cx.fillRect(0, 0, cw, 1290 * esc);
+      if (r.fase === 'pasan') {
+        cx.save(); cx.beginPath(); cx.rect(0, 0, cw, 1260 * esc); cx.clip();
+        cx.globalAlpha = .62 * Math.min(1, Math.sin(Math.PI * u) * 2.2);
+        cx.drawImage(img.coronas, (-1100 + 2100 * u) * esc, 0); cx.restore(); cx.globalAlpha = 1;
+      }
+    }
+    if (regalos > 0) cx.drawImage(img.regalo, 0, 0);
+    if (regalos > 1) cx.drawImage(img.regalo, 14 * esc, -70 * esc);   // el segundo, encimado
+  }
+  function reyesFrente(t) {
+    const r = reyesEv, p = 1 + .06 * Math.sin(t / 60);
+    if (r.fase === 'aviso') {
+      cx.globalAlpha = .22 * Math.abs(Math.sin(r.t * 9)); cx.fillStyle = ORO; cx.fillRect(0, 0, cw, ch); cx.globalAlpha = 1;
+      texto('✨ ¡Tilín, tilín! ✨', 540, 520, 72 * p, ORO);
+    }
+    texto('¡Pasan los Reyes!', 540, 620, 64, ORO, 'center', 10);
+    if (presionado) texto('¡Hazte el dormido!', 540, 760, 104 * p, ORO, 'center', 14);
+  }
+
   function pantallaIntro() {
     cx.fillStyle = 'rgba(13,31,60,.84)'; cx.fillRect(0, 0, cw, ch);
     texto('¡Que no te cache', 540, 420, 96, '#ffe600', 'center', 14);
     texto('la abuelita!', 540, 530, 96, '#ffe600', 'center', 14);
-    texto(`Noche ${NOCHE_NUM} · la misma para todos hoy`, 540, 630, 44, '#8fb7ff', 'center', 0);
-    caja(70, 720, 940, 470, 40, 'rgba(26,52,96,.95)', '#24406f');
+    if (REYES) texto(`🎁 Noche de Reyes · Noche ${NOCHE_NUM}`, 540, 630, 52, ORO, 'center', 8);
+    else texto(`Noche ${NOCHE_NUM} · la misma para todos hoy`, 540, 630, 44, '#8fb7ff', 'center', 0);
+    caja(70, 720, 940, REYES ? 560 : 470, 40, 'rgba(26,52,96,.95)', REYES ? ORO : '#24406f');
     texto('✋ Mantén el dedo: Yona juega', 540, 810, 56, '#eef3ff', 'center', 0);
     texto('🚪 Si alguien se asoma: ¡SUELTA!', 540, 920, 56, '#ff8a6b', 'center', 0);
     texto('Aguanta hasta las 6:00 a.m.', 540, 1030, 56, '#eef3ff', 'center', 0);
     texto(`★ ${ESTRELLAS[0]}   ★★ ${ESTRELLAS[1]}   ★★★ ${ESTRELLAS[2]} min`, 540, 1120, 48, '#ffe600', 'center', 0);
-    if (record) texto(`Tu récord: ${record} min`, 540, 1270, 50, '#ffe600', 'center', 0);
+    if (REYES) texto('Cuando pasen los Reyes, ¡hazte el dormido!', 540, 1215, 42, ORO, 'center', 0);
+    if (record) texto(`Tu récord: ${record} min`, 540, REYES ? 1335 : 1270, 50, '#ffe600', 'center', 0);
     caja(160, 1400, 760, 210, 105, '#3ddc84');
     texto('Empezar', 540, 1505, 84, '#0d1f3c', 'center', 0);
   }
@@ -2011,6 +2153,7 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
   function textoCompartir() {
     const est = estrellas();
     const res = vidas <= 0 ? `me cacharon a las ${horaTexto(reloj)}` : 'aguanté hasta las 6:00 a.m.';
+    if (REYES) return `¡Que no te cache la abuelita! Noche de Reyes (Noche ${NOCHE_NUM}): ${'★'.repeat(est)}${'☆'.repeat(3 - est)} · ${minutos()} min jugando ${'🎁'.repeat(regalos)}\n${marcas.join('')}\n${est === 3 ? '¡Me salió el muñequito! ' : ''}¿Tú aguantas más? https://pixeltlan.com/juegos`;
     return `¡Que no te cache la abuelita! Noche ${NOCHE_NUM}: ${res} ${'★'.repeat(est)}${'☆'.repeat(3 - est)} · ${minutos()} min jugando\n${marcas.join('')}\n¿Tú aguantas más? https://pixeltlan.com/juegos`;
   }
   function prepararTarjeta() {
@@ -2027,13 +2170,15 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
       g.fillStyle = col; g.fillText(s, x, y);
     };
     t('¡Que no te cache', 540, 230, 92, '#ffe600', 14); t('la abuelita!', 540, 335, 92, '#ffe600', 14);
-    t(`Noche ${NOCHE_NUM}`, 540, 440, 56, '#8fb7ff', 8);
+    if (REYES) { g.lineWidth = 36; g.strokeStyle = ORO; g.strokeRect(18, 18, W - 36, H - 36); t(`Noche de Reyes · Noche ${NOCHE_NUM}`, 540, 440, 56, ORO, 8); }
+    else t(`Noche ${NOCHE_NUM}`, 540, 440, 56, '#8fb7ff', 8);
     if (perdio) { t('Me cacharon a las', 540, 640, 68, '#eef3ff'); t(horaTexto(reloj), 540, 760, 120, '#ff4d5e', 16); }
     else { t('Aguanté hasta las', 540, 640, 68, '#eef3ff'); t('6:00 a.m.', 540, 760, 120, '#3ddc84', 16); }
     for (let i = 0; i < 3; i++) t('★', 540 + (i - 1) * 150, 930, 150, i < est ? '#ffe600' : '#3b5384', 10);
     t(`${minutos()} minutos jugando`, 540, 1080, 64, '#eef3ff');
     if (marcas.length) t(marcas.slice(0, 16).join(''), 540, 1190, 50, '#fff', 0);
     t(perdio ? '"¡Jonathan! ¿Otra vez con eso?"' : 'Y nadie se enteró.', 540, 1300, 50, '#ffd1c2', 8);
+    if (REYES && est === 3) { t('¡Te salió el muñequito!', 540, 1395, 58, ORO, 10); t('Te tocan los tamales del 2 de febrero', 540, 1460, 44, '#eef3ff', 8); }
     t('¿Tú aguantas más?', 540, 1560, 76, '#ffe600', 12);
     g.fillStyle = '#ff8a6b'; g.beginPath(); g.roundRect(170, 1650, 740, 130, 65); g.fill();
     t('pixeltlan.com/juegos', 540, 1716, 62, '#0d1f3c', 0);
@@ -2071,6 +2216,7 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     texto(`Jugaste ${minutos()} minutos`, 540, 910, 60, '#eef3ff', 'center', 0);
     texto(nuevoRecord ? '¡Nuevo récord!' : `Tu récord: ${record} min`, 540, 985, 42, nuevoRecord ? '#3ddc84' : '#8fb7ff', 'center', 0);
     if (est < 3) texto(`Para ${'★'.repeat(est + 1)} te faltaron ${ESTRELLAS[est] - minutos()} min`, 540, 1090, 42, '#ffd1c2', 'center', 8);
+    else if (REYES) { texto('¡Te salió el muñequito!', 540, 1068, 46, ORO, 'center', 8); texto('Te tocan los tamales del 2 de febrero', 540, 1118, 36, '#eef3ff', 'center', 6); }
     if (marcas.length) texto(marcas.slice(0, 16).join(''), 540, 1170, 46, '#fff', 'center', 0);
     if (performance.now() - tFin > 900) {
       caja(140, 1230, 800, 190, 95, '#3ddc84'); texto('📲 Compartir resultado', 540, 1325, 62, '#0d1f3c', 'center', 0);
@@ -2137,6 +2283,7 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
 
   // para la prueba automática (no afecta el juego)
   window.__abuelita = { estado: () => ({ estado, reloj, puntos, vidas, racha, visita, turbo }) };
+  window.__abuelita.reyes = () => ({ activo: REYES, ev: reyesEv, regalos, proximos: proximosReyes.slice(), texto: textoCompartir() });
 
   medir();
   dibujar(0);
