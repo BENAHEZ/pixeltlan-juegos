@@ -1721,7 +1721,7 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     const alta = '<path d="M -60 -4 L -54 -120 L -26 -70 L 0 -150 L 26 -70 L 54 -120 L 60 -4 Z" fill="#1c1020"/>';
     return una(260, 560, 1, picos) + una(540, 520, 1.08, alta) + una(820, 580, .96, redonda);
   };
-  const P_decoReyes = () => P_foquitos() + P_estrellaPapel(700, 470, .9) + P_tenisY(90, 1830, .72) + P_rosca(985, 1750, .78);
+  const P_decoReyes = () => P_foquitos() + P_estrellaPapel(700, 470, .9) + P_tenisY(90, 1830, .72) + P_rosca(990, 1640, .7);   // arriba del botón de sonido, también a 320 px
   if (REYES) {   // solo esa noche se preparan las capas decoradas (los demás días no se carga nada extra)
     for (const k of ['fondo0', 'fondo1', 'fondo2']) { const f = CAPAS[k]; CAPAS[k] = () => f() + P_decoReyes(); }
     CAPAS.coronas = P_sombrasReyes;
@@ -1935,7 +1935,7 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     if (REYES) {
       if (!reyesEv && !visita && turbo <= 0 && proximosReyes.length && reloj >= proximosReyes[0]) {
         proximosReyes.shift(); reyesEv = { fase: 'aviso', t: 0, despierto: false }; sCampanitas();
-        primeraVez('reyes', 'Los Reyes solo dejan regalo si estás dormido: ¡suelta!');
+        primeraVez('reyes', 'Los Reyes solo dejan regalo\nsi estás dormido: ¡suelta!');
       }
       if (reyesEv) {
         const r = reyesEv; r.t += dt;
@@ -2065,9 +2065,14 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     if (REYES && estado === 'jugando' && reyesEv) reyesFrente(t);
     if (turbo > 0 && estado === 'jugando') texto(REYES ? '🔥 ¡x2! la abuelita está partiendo la rosca' : `🔥 ¡x2! la abuelita está en la cocina`, 540, 1500, 46, '#ffe600', 'center', 8);
     if (tMensaje > 0 && estado === 'jugando') {
-      let tam = 48;
-      if (REYES) { cx.font = `800 ${tam * esc}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`; tam = Math.min(tam, tam * 1000 * esc / cx.measureText(mensaje).width); }   // los letreros largos se achican para caber
-      texto(mensaje, 540, turbo > 0 ? 1420 : 1500, tam, mensaje.startsWith('-') ? '#ff4d5e' : '#eef3ff', 'center', 8);
+      if (REYES) {   // noche de Reyes: letreros abajo, sobre la tele, para no tapar a Yona; los de dos renglones van a tamaño normal
+        const renglones = mensaje.split('\n'), y0 = 1745 - 32 * (renglones.length - 1);
+        renglones.forEach((r, i) => {
+          let tam = 48;
+          if (renglones.length === 1) { cx.font = `800 ${tam * esc}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`; tam = Math.min(tam, tam * 1000 * esc / cx.measureText(r).width); }
+          texto(r, 540, y0 + 64 * i, tam, r.startsWith('-') ? '#ff4d5e' : '#eef3ff', 'center', 8);
+        });
+      } else texto(mensaje, 540, turbo > 0 ? 1420 : 1500, 48, mensaje.startsWith('-') ? '#ff4d5e' : '#eef3ff', 'center', 8);
     }
 
     // HUD
@@ -2090,7 +2095,7 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
       texto('Toca para seguir', 540, 960, 60, '#eef3ff', 'center', 8);
     }
     if (estado === 'intro') pantallaIntro();
-    else if (estado === 'jugando' && !presionado && !v && puntos < 1 && golpe <= 0) {
+    else if (estado === 'jugando' && !presionado && !v && puntos < 1 && golpe <= 0 && !reyesEv) {   // no contradice el "¡suelta!" de los Reyes
       caja(190, 1560, 700, 150, 75, '#ff8a6b');
       texto('Mantén el dedo para jugar', 540, 1635, 50, '#0d1f3c', 'center', 0);
     } else if (estado === 'fin') pantallaFin();
@@ -2125,7 +2130,7 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
   function reyesFrente(t) {
     const r = reyesEv, p = 1 + .06 * Math.sin(t / 60);
     if (r.fase === 'aviso') {
-      cx.globalAlpha = .22 * Math.abs(Math.sin(r.t * 9)); cx.fillStyle = ORO; cx.fillRect(0, 0, cw, ch); cx.globalAlpha = 1;
+      cx.globalAlpha = .22 * Math.sin(Math.PI * Math.min(1, r.t / .8));   // un solo destello suave (menos de 2 por segundo) cx.fillStyle = ORO; cx.fillRect(0, 0, cw, ch); cx.globalAlpha = 1;
       texto('✨ ¡Tilín, tilín! ✨', 540, 520, 72 * p, ORO);
     }
     texto('¡Pasan los Reyes!', 540, 620, 64, ORO, 'center', 10);
@@ -2216,8 +2221,9 @@ window.__SONIDOS = {"lupe_cacho":"SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAA
     texto(`Jugaste ${minutos()} minutos`, 540, 910, 60, '#eef3ff', 'center', 0);
     texto(nuevoRecord ? '¡Nuevo récord!' : `Tu récord: ${record} min`, 540, 985, 42, nuevoRecord ? '#3ddc84' : '#8fb7ff', 'center', 0);
     if (est < 3) texto(`Para ${'★'.repeat(est + 1)} te faltaron ${ESTRELLAS[est] - minutos()} min`, 540, 1090, 42, '#ffd1c2', 'center', 8);
-    else if (REYES) { texto('¡Te salió el muñequito!', 540, 1068, 46, ORO, 'center', 8); texto('Te tocan los tamales del 2 de febrero', 540, 1118, 36, '#eef3ff', 'center', 6); }
-    if (marcas.length) texto(marcas.slice(0, 16).join(''), 540, 1170, 46, '#fff', 'center', 0);
+    const munequito = REYES && est === 3;
+    if (munequito) { texto('¡Te salió el muñequito!', 540, 1068, 52, ORO, 'center', 8); texto('Te tocan los tamales del 2 de febrero', 540, 1126, 44, '#eef3ff', 'center', 7); }
+    if (marcas.length) texto(marcas.slice(0, 16).join(''), 540, munequito ? 1194 : 1170, munequito ? 38 : 46, '#fff', 'center', 0);
     if (performance.now() - tFin > 900) {
       caja(140, 1230, 800, 190, 95, '#3ddc84'); texto('📲 Compartir resultado', 540, 1325, 62, '#0d1f3c', 'center', 0);
       if (mensajeCompartir) texto(mensajeCompartir, 540, 1450, 42, '#eef3ff', 'center', 6);

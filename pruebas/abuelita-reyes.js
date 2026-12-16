@@ -17,6 +17,7 @@ const RAIZ = path.join(__dirname, '..');
 const CAPTURAS = process.argv[2] || path.join(RAIZ, 'pruebas', 'capturas');
 fs.mkdirSync(CAPTURAS, { recursive: true });
 const VISTA = { width: 390, height: 844 };
+const V320 = { width: 320, height: 568 };   // celular chico
 const CHICA = { width: 108, height: 192 };   // para las partidas sin captura (la lógica no depende del tamaño y corre más rápido)
 // corre tareas de a 3 al mismo tiempo
 async function enParalelo(tareas, n = 3) {
@@ -193,15 +194,22 @@ async function avanzarHasta(p, cond, max = 120000) {
 
   // ===== b) lo que se ve y pasa con ?reyes=1 =====
   console.log('\n== b) Con ?reyes=1: luz y sombras, +15 min, rosca y muñequito ==');
-  {
-    const p = await abrir('/prueba-abuelita/?reyes=1', mx('2026-12-16'));
-    await p.screenshot({ path: path.join(CAPTURAS, 'reyes-1-inicio.png') });
+  for (const [vista, suf] of [[VISTA, '-390'], [V320, '-320']]) {   // a 390 px y a 320 px (celular chico)
+    console.log(`  -- a ${vista.width}x${vista.height}`);
+    const p = await abrir('/prueba-abuelita/?reyes=1', mx('2026-12-16'), vista);
+    await p.screenshot({ path: path.join(CAPTURAS, `reyes-1-inicio${suf}.png`) });
+    {   // la rosca (cubierta y mesa: x 913-1067, y 1609-1683 del dibujo) no queda detrás del botón de sonido
+      const c = await p.locator('#lienzo').boundingBox(), b = await p.locator('#sonido').boundingBox(), k = c.width / 1080;
+      const r = { x0: c.x + 913 * k, x1: c.x + 1067 * k, y0: c.y + 1609 * k, y1: c.y + 1683 * k };
+      const choca = !(r.x1 < b.x || r.x0 > b.x + b.width || r.y1 < b.y || r.y0 > b.y + b.height);
+      revisa(!choca, `a ${vista.width} px la rosca no queda detrás del botón de sonido`);
+    }
     await p.evaluate(instalarJugador, 'perfecto');
     revisa(await avanzarHasta(p, () => { const r = window.__abuelita.reyes(); return r.ev && r.ev.fase === 'aviso' && r.ev.t > .45; }), 'suenan las campanitas y sale el destello dorado (aviso)');
-    await p.screenshot({ path: path.join(CAPTURAS, 'reyes-2-aviso.png') });
+    await p.screenshot({ path: path.join(CAPTURAS, `reyes-2-aviso${suf}.png`) });
     const antes = await p.evaluate(() => ({ puntos: window.__abuelita.estado().puntos, vidas: window.__abuelita.estado().vidas }));
     revisa(await avanzarHasta(p, () => { const r = window.__abuelita.reyes(); return r.ev && r.ev.fase === 'pasan' && r.ev.t > .7; }), 'cruzan la luz y las sombras de las tres coronas');
-    await p.screenshot({ path: path.join(CAPTURAS, 'reyes-3-pasan-luz-y-sombras.png') });
+    await p.screenshot({ path: path.join(CAPTURAS, `reyes-3-pasan-luz-y-sombras${suf}.png`) });
     // que de verdad se vea la luz dorada: comparar el color de la pared contra el cuadro sin Reyes
     const dorado = await p.evaluate(() => { const c = document.getElementById('lienzo'), d = c.getContext('2d').getImageData(0, Math.round(c.height * .3), c.width, 4).data; let r = 0, b = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; b += d[i + 2]; } return r / b; });
     revisa(await avanzarHasta(p, () => { const r = window.__abuelita.reyes(); return !r.ev && r.regalos === 1; }), 'Yona "dormido": los Reyes le dejan un regalo');
@@ -209,14 +217,14 @@ async function avanzarHasta(p, cond, max = 120000) {
     revisa(desp.puntos - antes.puntos >= 15 && desp.puntos - antes.puntos < 16.5, `regalo de +15 min (${antes.puntos.toFixed(1)} → ${desp.puntos.toFixed(1)})`);
     revisa(desp.vidas === antes.vidas, 'no se pierde ninguna vida mientras pasan');
     await p.clock.runFor(300);
-    await p.screenshot({ path: path.join(CAPTURAS, 'reyes-4-regalo.png') });
+    await p.screenshot({ path: path.join(CAPTURAS, `reyes-4-regalo${suf}.png`) });
     revisa(dorado > 1.0, `la pared se pinta de luz dorada mientras pasan (rojo/azul = ${dorado.toFixed(2)})`);
     revisa(await avanzarHasta(p, () => window.__abuelita.estado().turbo > 3), 'la rosca reemplaza a la olla (turbo x2)');
-    await p.screenshot({ path: path.join(CAPTURAS, 'reyes-5-rosca.png') });
+    await p.screenshot({ path: path.join(CAPTURAS, `reyes-5-rosca${suf}.png`) });
     await avanzarHasta(p, () => !!window.__final, 120000);
     await p.clock.runFor(1500);
     const fin = await p.evaluate(() => window.__final);
-    await p.screenshot({ path: path.join(CAPTURAS, 'reyes-6-final.png') });
+    await p.screenshot({ path: path.join(CAPTURAS, `reyes-6-final${suf}.png`) });
     revisa(fin.reyes.regalos === 2, `pasan 2 veces por noche y el jugador perfecto junta 2 regalos (${fin.reyes.regalos})`);
     const est = fin.minutos >= 200 ? 3 : fin.minutos >= 160 ? 2 : fin.minutos >= 110 ? 1 : 0;
     revisa(est < 3 || /muñequito/.test(fin.reyes.texto), `con ★★★ sale el muñequito (${fin.minutos} min, ${est} estrellas)`);
@@ -224,9 +232,10 @@ async function avanzarHasta(p, cond, max = 120000) {
     console.log('     Texto para compartir:\n     ' + fin.reyes.texto.replace(/\n/g, '\n     '));
     // la tarjeta: sin "compartir" del celular se descarga la imagen
     const descarga = p.waitForEvent('download', { timeout: 5000 }).catch(() => null);
-    await p.mouse.click(195, 76 + 1325 * 693 / 1920);
+    const caja = await p.locator('#lienzo').boundingBox();
+    await p.mouse.click(caja.x + caja.width / 2, caja.y + 1325 * caja.height / 1920);
     const d = await descarga;
-    if (d) { await d.saveAs(path.join(CAPTURAS, 'reyes-7-tarjeta.png')); revisa(true, 'la tarjeta para compartir se genera (borde dorado y "Noche de Reyes")'); }
+    if (d) { await d.saveAs(path.join(CAPTURAS, `reyes-7-tarjeta${suf}.png`)); revisa(true, 'la tarjeta para compartir se genera (borde dorado y "Noche de Reyes")'); }
     else revisa(false, 'la tarjeta para compartir se genera');
     await p.ctx.close();
   }
